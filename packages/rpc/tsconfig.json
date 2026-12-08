@@ -7,7 +7,7 @@
         "overrides": [
           {
             "include": ["src/**/*.ts"],
-            "options": { "allowedUnstableApis": ["effect/rpc"] }
+            "options": { "allowedUnstableApis": ["effect/rpc", "effect/http-api"] }
           }
         ]
       }

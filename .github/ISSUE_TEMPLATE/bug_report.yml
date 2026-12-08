@@ -1,0 +1,36 @@
+name: Bug report
+description: Report something that is not working in Kiku.
+title: '[Bug]: '
+labels: ['bug']
+body:
+  - type: input
+    id: client
+    attributes:
+      label: Scrobbler or browser
+      description: The app that sent the listen, or the browser that shows the page.
+      placeholder: 'Pano Scrobbler 4.2, Firefox 140'
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: The steps that lead to it, what you expected, and what happened instead.
+      placeholder: |
+        1. Play ...
+        2. Open ...
+
+        Expected: ...
+        Instead: ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or responses
+      description: Errors from the browser console or the scrobbler, if any. Screenshots are welcome.
+      render: text
+    validations:
+      required: false

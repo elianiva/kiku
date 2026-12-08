@@ -72,6 +72,18 @@ const observability = {
   traces: { enabled: false },
 }
 
+/**
+ * Kiku serves one person on one hostname. `ownerName` is the ListenBrainz user
+ * name in API paths. The owner's email, the only Cloudflare Access identity that
+ * manages tokens, comes from `OWNER_EMAIL` so it stays out of the repository.
+ * `alchemy dev` has no Access and uses local placeholders instead.
+ */
+const PRODUCTION = {
+  domain: 'kiku.elianiva.com',
+  accessTeamDomain: 'https://elianiva.cloudflareaccess.com',
+  ownerName: 'elianiva',
+}
+
 const state = Layer.unwrap(
   Effect.gen(function* () {
     const dev = yield* Alchemy.ALCHEMY_DEV.pipe(Effect.orDie)
@@ -84,25 +96,22 @@ export default Alchemy.Stack(
   { providers: Cloudflare.providers(), state },
   Effect.gen(function* () {
     const dev = yield* Alchemy.ALCHEMY_DEV.pipe(Effect.orDie)
+    const stage = yield* Alchemy.Stack.use((stack) => Effect.succeed(stack.stage))
 
-    // Kiku serves one person. OWNER_NAME is the ListenBrainz user name in API
-    // paths; OWNER_EMAIL is the Cloudflare Access identity that manages tokens.
-    const ownerName = process.env.OWNER_NAME || (dev ? 'kiku' : undefined)
-    const ownerEmail = process.env.OWNER_EMAIL || (dev ? 'owner@localhost' : undefined)
-    if (ownerName === undefined || ownerEmail === undefined) {
-      return yield* Effect.die(new Error('Set OWNER_NAME and OWNER_EMAIL before you deploy.'))
+    // The token page needs Access, and Access needs the hostname, so only prod
+    // deploys. Another stage would share the hostname with prod.
+    if (!dev && stage !== 'prod') {
+      return yield* Effect.die(new Error(`Kiku deploys only the prod stage, not "${stage}".`))
     }
-
-    // A deploy serves Kiku on its own hostname behind Cloudflare Access.
-    // KIKU_DOMAIN must be a zone, or a name in a zone, in the same account.
-    // ACCESS_TEAM_DOMAIN is https://<team>.cloudflareaccess.com.
-    const domain = process.env.KIKU_DOMAIN || undefined
-    const teamDomain = process.env.ACCESS_TEAM_DOMAIN || undefined
-    if (!dev && (domain === undefined || teamDomain === undefined)) {
-      return yield* Effect.die(
-        new Error('Set KIKU_DOMAIN and ACCESS_TEAM_DOMAIN before you deploy.'),
-      )
+    const ownerEmail = process.env.OWNER_EMAIL || undefined
+    if (!dev && ownerEmail === undefined) {
+      return yield* Effect.die(new Error('Set OWNER_EMAIL before you deploy.'))
     }
+    const owner = {
+      name: dev ? 'kiku' : PRODUCTION.ownerName,
+      email: ownerEmail ?? 'owner@localhost',
+    }
+    const domain = dev ? undefined : PRODUCTION.domain
 
     // Access in front of the whole hostname: only the owner signs in. Scrobblers
     // cannot sign in to Access, so a more specific application bypasses it for
@@ -110,21 +119,19 @@ export default Alchemy.Stack(
     // ends in `/1`; the bypass covers its parent. `alchemy dev` has no Access,
     // so there the token page trusts every local caller.
     const accessEnv = yield* Effect.gen(function* () {
-      if (dev || domain === undefined || teamDomain === undefined) {
-        return { ACCESS_DEV_OWNER: 'true' }
-      }
+      if (domain === undefined) return { ACCESS_DEV_OWNER: 'true' }
       const ownerAccess = yield* Cloudflare.Access.Application('OwnerAccess', {
         type: 'self_hosted',
         domain,
         sessionDuration: '720h',
-        policies: [{ decision: 'allow', include: [{ email: ownerEmail }] }],
+        policies: [{ decision: 'allow', include: [{ email: owner.email }] }],
       })
       yield* Cloudflare.Access.Application('ScrobblerBypass', {
         type: 'self_hosted',
         domain: `${domain}${LISTENBRAINZ_PATH.replace(/\/1$/, '')}`,
         policies: [{ decision: 'bypass', include: ['everyone'] }],
       })
-      return { ACCESS_TEAM_DOMAIN: teamDomain, ACCESS_AUD: ownerAccess.aud }
+      return { ACCESS_TEAM_DOMAIN: PRODUCTION.accessTeamDomain, ACCESS_AUD: ownerAccess.aud }
     })
 
     // Listens and scrobbler tokens. Alchemy applies new migrations on deploy.
@@ -138,8 +145,8 @@ export default Alchemy.Stack(
       dev: { port: 1337 },
       env: {
         DB: Database,
-        OWNER_NAME: ownerName,
-        OWNER_EMAIL: ownerEmail,
+        OWNER_NAME: owner.name,
+        OWNER_EMAIL: owner.email,
         ...accessEnv,
         ...sentryEnv,
       },

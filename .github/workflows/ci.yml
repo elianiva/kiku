@@ -1,21 +1,24 @@
 name: CI
 
+# A push to a branch with an open pull request would run every job twice, once per event.
+# So `push` covers main, where the deploy runs, and `pull_request` covers every other branch.
 on:
-  # A pull request runs its own CI, so a branch push does not run it twice.
   push:
     branches: [main]
   pull_request:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Never cancel a production deploy halfway through.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
 
 # Each check is its own job, so the four start together and the run ends when
 # the slowest one does. Typecheck, test, and build restore Turbo's cache: a
-# package whose inputs did not change replays its last result.
+# package whose inputs did not change replays its last result. A push to main
+# that passes all four deploys to production.
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -82,3 +85,47 @@ jobs:
             turbo-${{ runner.os }}-build-
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
+
+  deploy:
+    needs: [check, typecheck, test, build]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://kiku.elianiva.com
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      # The only Cloudflare Access identity that manages tokens. Alchemy fails the deploy without it.
+      OWNER_EMAIL: ${{ secrets.OWNER_EMAIL || vars.OWNER_EMAIL }}
+      # Sentry is optional. A deploy without a DSN ships with the SDK off.
+      VITE_SENTRY_DSN: ${{ secrets.VITE_SENTRY_DSN || vars.VITE_SENTRY_DSN }}
+      # The commit is the release that errors, traces, and source maps point at.
+      VITE_SENTRY_RELEASE: ${{ github.sha }}
+      # Only the build uploads source maps. Without the token, org, and project it skips the upload.
+      SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+      SENTRY_ORG: ${{ secrets.SENTRY_ORG || vars.SENTRY_ORG }}
+      SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT || vars.SENTRY_PROJECT }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Sentry reads the commit history to attach commits to the release.
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # `--yes` accepts the state-store bootstrap in CI.
+      - run: pnpm exec alchemy deploy --stage prod --yes
+      # The release exists from the build (the Sentry plugins create it). These steps add its
+      # commits and its deploy. Both are bookkeeping: a failure must not fail a deploy that shipped.
+      - name: Attach commits to the Sentry release
+        if: env.SENTRY_AUTH_TOKEN != ''
+        continue-on-error: true
+        run: pnpm dlx @sentry/cli@3.8.2 releases set-commits "$VITE_SENTRY_RELEASE" --local --ignore-missing
+      - name: Record the Sentry deploy
+        if: env.SENTRY_AUTH_TOKEN != ''
+        continue-on-error: true
+        run: pnpm dlx @sentry/cli@3.8.2 releases deploys "$VITE_SENTRY_RELEASE" new --env production --url https://kiku.elianiva.com

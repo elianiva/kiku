@@ -18,15 +18,24 @@ listens are left out.
 ## Covers
 
 Listens, playing-now tracks, and release and recording stats carry a
-`cover_url` field, which ListenBrainz does not have. It is your own cover for
-the release if you set one. Otherwise, it is the Cover Art Archive's front
-image for the listen's `release_mbid`. Without either, it is `null`.
+`cover_url` field, which ListenBrainz does not have. Kiku picks the first of:
+
+1. Your own cover for the release.
+2. A cover Kiku found on Deezer or the iTunes Store. Every 10 minutes, Kiku
+   searches for five releases without a release MBID, most played first, and
+   accepts an album only when its artist and title match. A search that finds
+   nothing is retried after 30 days.
+3. The Cover Art Archive's front image for the listen's `release_mbid`.
+
+Without any of these, it is `null`.
 
 Your own tools set covers through two more endpoints. They use the same base
 URL and the same token as a scrobbler:
 
 - `GET /kiku/covers/missing`, with `count` and `offset`, lists the releases
-  with neither a release MBID nor a cover, most played first.
+  with no release MBID and no cover from you or a search, most played first.
+- `POST /kiku/covers/lookup`, with `count` up to 20, runs a store search now
+  and answers how many releases it searched and how many covers it found.
 - `POST /kiku/covers` sets covers in bulk. Kiku matches a cover to listens by
   the exact artist and release text. A `null` URL removes a cover. Kiku accepts
   any absolute URL, with any scheme.

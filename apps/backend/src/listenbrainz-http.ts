@@ -1,6 +1,7 @@
 import { Effect, Layer, Redacted } from 'effect'
 import { HttpApiBuilder } from 'effect/http-api'
 import { ListenBrainz } from '@kiku/rpc'
+import { CoverLookup } from './contexts/listens/cover-lookup.ts'
 import { Library } from './contexts/listens/library.ts'
 import { Owner } from './contexts/owner/owner.ts'
 import { authenticateScrobbler } from './contexts/tokens/scrobbler.ts'
@@ -68,15 +69,23 @@ export const ListenBrainzHandlers = HttpApiBuilder.group(
   }),
 ).pipe(Layer.provide(TokenAuth))
 
+/** Releases one cover lookup run searches, so ten-minute runs stay under 20 store requests a minute. */
+export const COVER_LOOKUP_BATCH = 5
+
 /** Kiku's cover endpoints. The group's middleware already checked the token. */
 export const KikuCoversHandlers = HttpApiBuilder.group(
   ListenBrainz.ListenBrainzApi,
   'kiku',
   Effect.fn(function* (handlers) {
     const library = yield* Library
+    const lookup = yield* CoverLookup
     return handlers.handleAll({
       setCovers: ({ payload }) => library.setCovers(payload.covers),
       missingCovers: ({ query }) => library.missingCovers(query),
+      lookUpCovers: ({ query }) =>
+        lookup
+          .run(query.count ?? COVER_LOOKUP_BATCH)
+          .pipe(Effect.map(({ lookedUp, found }) => ({ looked_up: lookedUp, found }))),
     })
   }),
 ).pipe(Layer.provide(TokenAuth))

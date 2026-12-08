@@ -188,29 +188,11 @@ await submit({
   ],
 })
 
-// The other releases get a made-up cover through Kiku's backfill endpoint, as
-// the owner's own tools would set one.
-const tones = ['#33ccbb', '#4455dd', '#6ccb20', '#ee1166', '#ff9900', '#884499']
-const tile = (name, i) =>
-  'data:image/svg+xml,' +
-  encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="${tones[i % tones.length]}"/><circle cx="46" cy="18" r="22" fill="#fff" opacity=".25"/><text x="8" y="54" font-family="sans-serif" font-size="30" font-weight="700" fill="#fff">${[...name][0].replace(/[<&]/g, '')}</text></svg>`,
-  )
-const missing = await fetch(`${base}/api/listenbrainz/1/kiku/covers/missing?count=100`, {
+// Search music stores for the releases without an MBID, as the cron does.
+const lookup = await fetch(`${base}/api/listenbrainz/1/kiku/covers/lookup?count=20`, {
+  method: 'POST',
   headers: { Authorization: `Token ${token}` },
 }).then((response) => response.json())
-const covers = await fetch(`${base}/api/listenbrainz/1/kiku/covers`, {
-  method: 'POST',
-  headers: { Authorization: `Token ${token}`, 'content-type': 'application/json' },
-  body: JSON.stringify({
-    covers: missing.payload.releases.map((release, i) => ({
-      artist_name: release.artist_name,
-      release_name: release.release_name,
-      cover_url: tile(release.release_name, i),
-    })),
-  }),
-})
-if (!covers.ok) throw new Error(`${covers.status} ${await covers.text()}`)
 console.log(
-  `Sent ${listens.length} listens and ${missing.payload.releases.length} covers to ${base}.`,
+  `Sent ${listens.length} listens to ${base}. Searched ${lookup.looked_up} releases, found ${lookup.found} covers.`,
 )

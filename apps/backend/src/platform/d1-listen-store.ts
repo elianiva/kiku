@@ -4,6 +4,7 @@ import {
   ListenStore,
   type Cover,
   type Listen,
+  type Lookup,
   type NewListen,
   type Page,
   type Track,
@@ -165,11 +166,18 @@ export const D1ListenStore = Layer.effect(
       `
     }, Effect.orDie)
 
-    /** The owner's cover for the release of the row in `table`. */
-    const coverOf = (table: string) => sql`(
-      SELECT url FROM covers
-      WHERE covers.artist_name = ${sql(table)}.artist_name
-        AND covers.release_name = ${sql(table)}.release_name
+    /** The owner's cover for the release of the row in `table`, else a found one. */
+    const coverOf = (table: string) => sql`COALESCE(
+      (
+        SELECT url FROM covers
+        WHERE covers.artist_name = ${sql(table)}.artist_name
+          AND covers.release_name = ${sql(table)}.release_name
+      ),
+      (
+        SELECT url FROM cover_lookups
+        WHERE cover_lookups.artist_name = ${sql(table)}.artist_name
+          AND cover_lookups.release_name = ${sql(table)}.release_name
+      )
     )`
 
     const columns = sql`
@@ -224,12 +232,12 @@ export const D1ListenStore = Layer.effect(
 
     const playingNow = Effect.fn('ListenStore.playingNow')(function* (now: number) {
       const result = yield* sql`
-        SELECT track_metadata, (
-          SELECT url FROM covers
-          WHERE artist_name = track_metadata ->> 'artistName'
-            AND release_name = track_metadata ->> 'releaseName'
-        ) AS custom_cover
-        FROM playing_now WHERE id = 1 AND expires_at > ${now}
+        SELECT track_metadata, ${coverOf('playing')} AS custom_cover
+        FROM (
+          SELECT track_metadata, track_metadata ->> 'artistName' AS artist_name,
+            track_metadata ->> 'releaseName' AS release_name
+          FROM playing_now WHERE id = 1 AND expires_at > ${now}
+        ) AS playing
       `.pipe(Effect.flatMap(rows(PlayingRow)))
       return Option.map(Option.fromNullishOr(result[0]), (row) => ({
         track: row.track_metadata,
@@ -393,7 +401,58 @@ export const D1ListenStore = Layer.effect(
       }
     }, Effect.orDie)
 
+    const releasesToLookUp = Effect.fn('ListenStore.releasesToLookUp')(function* (
+      limit: number,
+      retryBefore: number,
+    ) {
+      const result = yield* sql`
+        SELECT artist_name, release_name, COUNT(*) AS listen_count
+        FROM listens
+        WHERE release_name IS NOT NULL AND release_name <> ''
+        GROUP BY release_name, artist_name
+        HAVING MAX(release_mbid) IS NULL
+          AND NOT EXISTS (
+            SELECT 1 FROM covers
+            WHERE covers.artist_name = listens.artist_name
+              AND covers.release_name = listens.release_name
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM cover_lookups
+            WHERE cover_lookups.artist_name = listens.artist_name
+              AND cover_lookups.release_name = listens.release_name
+              AND (cover_lookups.url IS NOT NULL OR cover_lookups.looked_up_at >= ${retryBefore})
+          )
+        ORDER BY listen_count DESC, release_name, artist_name
+        LIMIT ${limit}
+      `.pipe(Effect.flatMap(rows(MissingRow)))
+      return result.map((row) => ({ artistName: row.artist_name, releaseName: row.release_name }))
+    }, Effect.orDie)
+
+    const saveLookups = Effect.fn('ListenStore.saveLookups')(function* (
+      lookups: ReadonlyArray<Lookup>,
+      at: number,
+    ) {
+      if (lookups.length === 0) return
+      const encoded = JSON.stringify(
+        lookups.map((lookup) => ({
+          artist_name: lookup.artistName,
+          release_name: lookup.releaseName,
+          url: lookup.url,
+        })),
+      )
+      yield* sql`
+        INSERT INTO cover_lookups (artist_name, release_name, url, looked_up_at)
+        SELECT value ->> 'artist_name', value ->> 'release_name', value ->> 'url', ${at}
+        FROM json_each(${encoded}) WHERE true
+        ON CONFLICT (artist_name, release_name) DO UPDATE SET
+          url = excluded.url,
+          looked_up_at = excluded.looked_up_at
+      `
+    }, Effect.orDie)
+
     return ListenStore.of({
+      releasesToLookUp,
+      saveLookups,
       setCovers,
       releasesWithoutCover,
       dailyCounts,

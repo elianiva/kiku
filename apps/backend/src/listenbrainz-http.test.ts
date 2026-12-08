@@ -1,7 +1,8 @@
 import { D1Client } from '@effect/sql-d1'
-import { Effect, Layer } from 'effect'
+import { Effect, Layer, Option } from 'effect'
 import { beforeEach, expect, test } from 'vitest'
 import { LISTENBRAINZ_PATH } from '@kiku/rpc'
+import { CoverSearch } from './contexts/listens/cover-lookup.ts'
 import { TokenStore } from './contexts/tokens/store.ts'
 import { handlerFor } from './handler.ts'
 import { D1TokenStore } from './platform/d1-token-store.ts'
@@ -16,13 +17,31 @@ const base = `https://kiku.test${LISTENBRAINZ_PATH}`
 
 let handler: ReturnType<typeof handlerFor>
 let token: string
+/** Releases the fake store search was asked for, as `artist/release`. */
+let searched: Array<string>
+
+/** Finds a cover only for releases named `Found`. */
+const FakeCoverSearch = Layer.succeed(
+  CoverSearch,
+  CoverSearch.of({
+    find: (release) =>
+      Effect.sync(() => {
+        searched.push(`${release.artistName}/${release.releaseName}`)
+        return release.releaseName === 'Found'
+          ? Option.some(`https://store.test/${release.artistName}.jpg`)
+          : Option.none()
+      }),
+  }),
+)
 
 beforeEach(async () => {
   const db = sqliteD1()
+  searched = []
   handler = handlerFor({
     db,
     owner: { userName: 'elianiva', email: 'owner@example.com' },
     access: AccessOwnerDev,
+    coverSearch: FakeCoverSearch,
   })
   token = await Effect.runPromise(
     Effect.gen(function* () {
@@ -290,4 +309,60 @@ test("the owner's cover wins, a release MBID falls back to the Cover Art Archive
     await covers({ covers: [{ artist_name: 'C', release_name: 'Mine', cover_url: 'mine.png' }] }),
   ).toMatchObject({ status: 400 })
   expect(await covers({ covers: [] }, 'Token wrong')).toMatchObject({ status: 401 })
+})
+
+test('a cover lookup searches each release once and never overrides the owner', async () => {
+  const onRelease = (at: number, artist: string, release: string, extra = {}) => ({
+    listened_at: at,
+    track_metadata: {
+      artist_name: artist,
+      track_name: `${artist} ${at}`,
+      release_name: release,
+      additional_info: extra,
+    },
+  })
+  await submit({
+    listen_type: 'import',
+    payload: [
+      onRelease(10, 'A', 'Found'),
+      onRelease(11, 'A', 'Found'),
+      onRelease(12, 'B', 'Lost'),
+      onRelease(13, 'C', 'Tagged', { release_mbid: '0e1c9f5a-5a3d-4b4b-9b7e-3c2d1a0f9e8d' }),
+      onRelease(14, 'D', 'Mine'),
+    ],
+  })
+  const post = (path: string, body?: unknown) =>
+    call(path, {
+      method: 'POST',
+      headers: { Authorization: `Token ${token}`, 'Content-Type': 'application/json' },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    })
+  await post('/kiku/covers', {
+    covers: [{ artist_name: 'D', release_name: 'Mine', cover_url: 'https://img.test/d.png' }],
+  })
+  const covers = async () =>
+    Object.fromEntries(
+      (await call('/stats/user/elianiva/releases')).body.payload.releases.map(
+        (r: { release_name: string; cover_url: string | null }) => [r.release_name, r.cover_url],
+      ),
+    )
+
+  expect(await post('/kiku/covers/lookup')).toEqual({
+    status: 200,
+    body: { looked_up: 2, found: 1 },
+  })
+  // Most played first; releases with an MBID or the owner's cover are skipped.
+  expect(searched).toEqual(['A/Found', 'B/Lost'])
+  expect((await covers())['Found']).toBe('https://store.test/A.jpg')
+  // A miss is not searched again until the retry interval passes.
+  expect((await post('/kiku/covers/lookup')).body).toEqual({ looked_up: 0, found: 0 })
+  expect(
+    (await call('/kiku/covers/missing', { headers: { Authorization: `Token ${token}` } })).body
+      .payload.releases,
+  ).toEqual([{ artist_name: 'B', release_name: 'Lost', listen_count: 1 }])
+
+  await post('/kiku/covers', {
+    covers: [{ artist_name: 'A', release_name: 'Found', cover_url: 'https://img.test/a.png' }],
+  })
+  expect((await covers())['Found']).toBe('https://img.test/a.png')
 })

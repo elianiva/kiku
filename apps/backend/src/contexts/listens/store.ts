@@ -15,7 +15,7 @@ export type Track = Readonly<{
 /** Times are Unix seconds. */
 export type NewListen = Readonly<{ listenedAt: number; track: Track }>
 
-/** The URL the owner set for the listen's release, if any. */
+/** The owner's cover for the listen's release, else one Kiku found by searching, if any. */
 type WithCover = Readonly<{ customCover: string | null }>
 
 export type Listen = NewListen &
@@ -30,6 +30,11 @@ export type Playing = WithCover & Readonly<{ track: Track }>
 
 /** The owner's cover for one release. `url: null` removes it. */
 export type Cover = Readonly<{ artistName: string; releaseName: string; url: string | null }>
+
+export type Release = Readonly<{ artistName: string; releaseName: string }>
+
+/** A finished search. `url: null` means it found nothing. */
+export type Lookup = Release & Readonly<{ url: string | null }>
 
 export type ReleaseListens = Readonly<{
   artistName: string
@@ -99,5 +104,11 @@ export class ListenStore extends Context.Service<
     setCovers: (covers: ReadonlyArray<Cover>) => Effect.Effect<void>
     /** Releases with neither a release MBID nor a cover, most played first. */
     releasesWithoutCover: (page: Page) => Effect.Effect<Ranked<ReleaseListens>>
+    /**
+     * Releases to search for, most played first: no release MBID, no cover,
+     * and no search yet, or only a search before `retryBefore` that found nothing.
+     */
+    releasesToLookUp: (limit: number, retryBefore: number) => Effect.Effect<ReadonlyArray<Release>>
+    saveLookups: (lookups: ReadonlyArray<Lookup>, at: number) => Effect.Effect<void>
   }>
 >()('kiku/backend/ListenStore') {}

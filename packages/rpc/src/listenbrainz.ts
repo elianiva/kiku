@@ -325,7 +325,8 @@ export type MissingCovers = typeof MissingCovers.Type
 /**
  * Kiku's own endpoints, next to the ListenBrainz ones so a client uses the
  * same base URL and token. They let the owner's tools backfill covers for
- * releases that the Cover Art Archive cannot show.
+ * releases that the Cover Art Archive cannot show, and search music stores
+ * for them by artist and title.
  */
 export class KikuCovers extends HttpApiGroup.make('kiku', { topLevel: true })
   .add(
@@ -340,6 +341,13 @@ export class KikuCovers extends HttpApiGroup.make('kiku', { topLevel: true })
         offset: StatsQuery.offset,
       },
       success: MissingCovers,
+    }),
+    // Kiku also runs this every 10 minutes. Each run searches at most `count` releases.
+    HttpApiEndpoint.post('lookUpCovers', '/covers/lookup', {
+      query: {
+        count: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 20 }))),
+      },
+      success: Schema.Struct({ looked_up: Schema.Int, found: Schema.Int }),
     }),
   )
   .middleware(ListenBrainzToken)

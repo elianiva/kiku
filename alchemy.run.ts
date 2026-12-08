@@ -144,6 +144,8 @@ export default Alchemy.Stack(
         ...sentryEnv,
       },
       ...apiBuild,
+      // Each run searches music stores for a few covers the library lacks.
+      crons: ['*/10 * * * *'],
       compatibility,
       observability,
       // The website reaches the API through its service binding only. Remove

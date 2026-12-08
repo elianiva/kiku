@@ -1,6 +1,6 @@
 import * as Sentry from '@sentry/cloudflare'
 import { Layer, Schema } from 'effect'
-import { handlerFor } from './handler.ts'
+import { coverLookupJob, handlerFor, type HandlerInput } from './handler.ts'
 import { AccessOwnerDev, AccessOwnerLive, accessKeys } from './platform/access.ts'
 
 /**
@@ -42,22 +42,30 @@ const accessFor = (env: Env, ownerEmail: string) => {
   }).pipe(Layer.provide(accessKeys(config.ACCESS_TEAM_DOMAIN)))
 }
 
-let built: Readonly<{ env: Env; handler: ReturnType<typeof handlerFor> }> | undefined
-
-/** The handler lives as long as the isolate, and is rebuilt only when the bindings change. */
-const handlerOf = (env: Env) => {
-  if (built?.env !== env) {
-    const config = Schema.decodeSync(OwnerConfig)(env)
-    built = {
-      env,
-      handler: handlerFor({
-        db: env.DB,
-        owner: { userName: config.OWNER_NAME, email: config.OWNER_EMAIL },
-        access: accessFor(env, config.OWNER_EMAIL),
-      }),
-    }
+const inputOf = (env: Env): HandlerInput => {
+  const config = Schema.decodeSync(OwnerConfig)(env)
+  return {
+    db: env.DB,
+    owner: { userName: config.OWNER_NAME, email: config.OWNER_EMAIL },
+    access: accessFor(env, config.OWNER_EMAIL),
   }
-  return built.handler
+}
+
+let built:
+  | Readonly<{
+      env: Env
+      handler: ReturnType<typeof handlerFor>
+      lookUpCovers: ReturnType<typeof coverLookupJob>
+    }>
+  | undefined
+
+/** The handlers live as long as the isolate, and are rebuilt only when the bindings change. */
+const builtFor = (env: Env) => {
+  if (built?.env !== env) {
+    const input = inputOf(env)
+    built = { env, handler: handlerFor(input), lookUpCovers: coverLookupJob(input) }
+  }
+  return built
 }
 
 export default Sentry.withSentry(
@@ -72,6 +80,10 @@ export default Sentry.withSentry(
   {
     // The incoming request carries the browser's trace headers. The service binding passes the
     // same headers on, so one trace covers the browser, the website Worker, and the API Worker.
-    fetch: (request: Request, env: Env) => handlerOf(env).handler(request),
+    fetch: (request: Request, env: Env) => builtFor(env).handler.handler(request),
+    // The cron in `alchemy.run.ts` searches music stores for a few missing covers.
+    scheduled: async (_controller: ScheduledController, env: Env) => {
+      await builtFor(env).lookUpCovers()
+    },
   },
 )

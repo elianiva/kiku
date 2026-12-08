@@ -11,6 +11,8 @@ export default defineConfig({
   importMap: '#styled-system',
   globalCss: {
     html: {
+      // Every size and gap is in rem, so this scales the whole page together.
+      fontSize: '112.5%',
       color: 'ink',
       bg: 'paper',
       fontFamily: 'sans',
@@ -59,7 +61,7 @@ export default defineConfig({
           n25Wash: { value: '#f7eef9' },
         },
         fonts: {
-          sans: { value: '"Google Sans", ui-sans-serif, system-ui, sans-serif' },
+          sans: { value: 'Allo, ui-sans-serif, system-ui, sans-serif' },
           mono: { value: '"IBM Plex Mono", ui-monospace, monospace' },
         },
       },

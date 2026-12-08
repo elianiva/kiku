@@ -192,6 +192,7 @@ export const styles = {
   gridLabel: css({
     ...mono,
     position: 'absolute',
+    zIndex: '1',
     right: '0',
     bottom: '1',
     px: '1',
@@ -249,6 +250,7 @@ export const styles = {
     _motionReduce: { animation: 'none' },
   }),
   mascot: css({
+    display: { base: 'none', md: 'block' },
     position: 'absolute',
     right: '4',
     bottom: '3',

@@ -3,6 +3,8 @@ import { BrowserHost } from 'effect/ui/html'
 import { Main, styles } from './app/main.ts'
 import { ApiRpc } from './platform/rpc.ts'
 import { crashReporter, slowReporter, startSentry, tracerLayer } from './platform/sentry.ts'
+// Allo with roundness fixed at 50: https://allo.joshpuckett.me, SIL Open Font License.
+import 'allo-font/allo-friendly.css'
 import './styles.css'
 
 // First, so errors while the app boots are caught too.

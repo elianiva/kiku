@@ -2,212 +2,282 @@ import type { ListenBrainz } from '@kiku/rpc'
 import type { Html } from 'effect/ui/html'
 import { css } from '#styled-system/css'
 
+const focus = { outline: '2px solid', outlineColor: 'var(--tone)', outlineOffset: '2px' }
+
+const mono = { fontFamily: 'mono', fontVariantNumeric: 'tabular-nums' } as const
+
 export const styles = {
-  shell: css({ minH: '100vh', bg: 'paper' }),
+  shell: css({ minH: '100vh', bg: 'paper', '--tone': '{colors.vbsTone}' }),
   header: css({
     position: 'sticky',
     top: '0',
-    zIndex: '1',
-    h: '14',
-    borderBottom: '1px solid {colors.line}',
-    bg: 'rgb(253 247 248 / 85%)',
-    backdropFilter: 'blur(8px)',
-  }),
-  headerInner: css({
+    zIndex: '2',
     display: 'flex',
     alignItems: 'center',
     gap: '3',
-    h: 'full',
-    w: 'min(100% - 2rem, 72rem)',
-    mx: 'auto',
+    h: '14',
+    px: { base: '4', lg: '6' },
+    borderBottom: '1px solid {colors.line}',
+    bg: 'rgb(255 251 252 / 88%)',
+    backdropFilter: 'blur(10px)',
   }),
   brand: css({
     display: 'flex',
     alignItems: 'center',
     gap: '2',
-    fontSize: '1.15rem',
+    fontSize: '1.1rem',
     fontWeight: 'bold',
     letterSpacing: '-0.02em',
   }),
-  logo: css({ w: '8', h: '8' }),
-  mascot: css({ alignSelf: 'flex-end', w: '20', h: '20', mt: 'auto', mb: '-2' }),
-  slash: css({ color: 'accentSoft' }),
-  user: css({ color: 'muted', fontFamily: 'mono', fontSize: '0.8rem' }),
-  playing: css({
-    display: 'flex',
-    alignItems: 'center',
-    gap: '2',
-    ml: 'auto',
-    maxW: '55%',
+  logo: css({ w: '8', h: '8', animation: 'bob 3s ease-in-out infinite' }),
+  slash: css({ display: { base: 'none', sm: 'inline' }, color: 'vbsSoft' }),
+  user: css({
+    ...mono,
+    display: { base: 'none', sm: 'inline' },
     color: 'muted',
-    fontFamily: 'mono',
-    fontSize: '0.75rem',
-  }),
-  pulse: css({
-    flexShrink: '0',
-    w: '1.5',
-    h: '1.5',
-    borderRadius: 'full',
-    bg: 'miku',
-    boxShadow: '0 0 0 3px {colors.mikuWash}',
+    fontSize: '0.8rem',
   }),
   ellipsis: css({ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
-  page: css({
+
+  segmented: css({
     display: 'flex',
-    flexDirection: 'column',
-    gap: '8',
-    w: 'min(100% - 2rem, 72rem)',
-    mx: 'auto',
-    py: '10',
+    gap: '0.5',
+    ml: 'auto',
+    p: '0.5',
+    borderRadius: 'full',
+    bg: 'vbsWash',
   }),
-  frame: css({
+  segment: css({
+    px: { base: '2.5', sm: '3.5' },
+    h: '7',
+    borderRadius: 'full',
+    color: 'muted',
+    fontSize: '0.8rem',
+    fontWeight: 'medium',
+    whiteSpace: 'nowrap',
+    cursor: 'pointer',
+    transition: 'background 120ms ease, color 120ms ease',
+    _hover: { color: 'vbsTone' },
+    '&[aria-pressed=true], &[aria-pressed=true]:hover': {
+      bg: 'white',
+      color: 'vbsTone',
+      boxShadow: '0 1px 2px rgb(224 17 95 / 18%)',
+    },
+    _focusVisible: focus,
+  }),
+
+  // The dashboard: one grid, edge to edge, with hairlines between its cells.
+  dash: css({
     display: 'grid',
+    gridTemplateColumns: 'repeat(12, minmax(0, 1fr))',
     gap: '1px',
-    border: '1px solid {colors.line}',
     bg: 'line',
+    borderBottom: '1px solid {colors.line}',
   }),
-  cols3: css({ gridTemplateColumns: { base: '1fr', md: 'repeat(3, minmax(0, 1fr))' } }),
-  cols2: css({ gridTemplateColumns: { base: '1fr', md: 'minmax(0, 2fr) minmax(0, 3fr)' } }),
   cell: css({
+    position: 'relative',
     display: 'flex',
     flexDirection: 'column',
-    gap: '5',
-    p: { base: '5', md: '6' },
-    bg: 'sheet',
+    gap: '3',
+    gridColumn: 'span 12',
+    p: { base: '4', lg: '5' },
+    bg: 'var(--cell, {colors.paper})',
     minW: '0',
   }),
-  wide: css({ gridColumn: { md: 'span 3' } }),
-  hero: css({
-    gridColumn: { md: 'span 2' },
-    justifyContent: 'space-between',
-    minH: { md: '17rem' },
+  kpi: css({ gridColumn: { base: 'span 6', md: 'span 4', xl: 'span 2' }, gap: '1' }),
+  chartCell: css({ gridColumn: { lg: 'span 8' } }),
+  nowCell: css({ gridColumn: { lg: 'span 4' } }),
+  third: css({ gridColumn: { md: 'span 6', lg: 'span 4' } }),
+  recentCell: css({ gridColumn: { lg: 'span 8' } }),
+  setupCell: css({ gridColumn: { lg: 'span 4' }, gap: '4' }),
+  filled: css({ '--cell': 'var(--wash)' }),
+  waiting: css({ opacity: '0.55', transition: 'opacity 150ms ease' }),
+
+  // One Sekai unit color per cell. Labels, ranks, bars, and fills inside use it.
+  miku: css({
+    '--tone': '{colors.mikuTone}',
+    '--soft': '{colors.mikuSoft}',
+    '--wash': '{colors.mikuWash}',
   }),
-  heroTop: css({
-    display: 'flex',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: '3',
+  leo: css({
+    '--tone': '{colors.leoTone}',
+    '--soft': '{colors.leoSoft}',
+    '--wash': '{colors.leoWash}',
   }),
-  big: css({
-    fontSize: { base: '3.75rem', md: '6rem' },
+  mmj: css({
+    '--tone': '{colors.mmjTone}',
+    '--soft': '{colors.mmjSoft}',
+    '--wash': '{colors.mmjWash}',
+  }),
+  vbs: css({
+    '--tone': '{colors.vbsTone}',
+    '--soft': '{colors.vbsSoft}',
+    '--wash': '{colors.vbsWash}',
+  }),
+  wxs: css({
+    '--tone': '{colors.wxsTone}',
+    '--soft': '{colors.wxsSoft}',
+    '--wash': '{colors.wxsWash}',
+  }),
+  n25: css({
+    '--tone': '{colors.n25Tone}',
+    '--soft': '{colors.n25Soft}',
+    '--wash': '{colors.n25Wash}',
+  }),
+
+  head: css({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: '3' }),
+  label: css({
+    ...mono,
+    color: 'var(--tone)',
+    fontSize: '0.68rem',
+    fontWeight: 'medium',
+    letterSpacing: '0.12em',
+    textTransform: 'uppercase',
+  }),
+  aside: css({ ...mono, color: 'faint', fontSize: '0.7rem' }),
+  kpiValue: css({
+    fontSize: { base: '1.6rem', lg: '1.9rem' },
     fontWeight: 'bold',
-    letterSpacing: '-0.045em',
-    lineHeight: '0.9',
+    letterSpacing: '-0.035em',
+    lineHeight: '1.1',
     fontVariantNumeric: 'tabular-nums',
   }),
-  label: css({
-    color: 'var(--tone, {colors.muted})',
-    fontFamily: 'mono',
-    fontSize: '0.7rem',
-    fontWeight: 'normal',
-    letterSpacing: '0.14em',
-    textTransform: 'uppercase',
-  }),
-  segmented: css({ display: 'flex', gap: '1.5' }),
-  segment: css({
-    px: '2.5',
-    h: '7',
-    border: '1px solid {colors.line}',
-    color: 'muted',
-    fontFamily: 'mono',
-    fontSize: '0.7rem',
-    letterSpacing: '0.1em',
-    textTransform: 'uppercase',
-    cursor: 'pointer',
-    transition: 'background 120ms ease, color 120ms ease, border-color 120ms ease',
-    _hover: { color: 'ink', borderColor: 'var(--tone)' },
-    '&[aria-pressed=true], &[aria-pressed=true]:hover': {
-      bg: 'var(--tone)',
-      borderColor: 'var(--tone)',
-      color: 'white',
-    },
-    _focusVisible: { outline: '2px solid', outlineColor: 'accent', outlineOffset: '2px' },
-  }),
-  facts: css({ display: 'flex', flexDirection: 'column', flex: '1', mt: 'auto' }),
-  fact: css({
+  kpiNote: css({ color: 'muted', fontSize: '0.78rem' }),
+
+  chart: css({
+    position: 'relative',
     display: 'flex',
-    justifyContent: 'space-between',
-    py: '2.5',
-    borderTop: '1px dashed {colors.line}',
-    fontFamily: 'mono',
-    fontSize: '0.85rem',
-    _first: { borderTop: 'none' },
+    alignItems: 'flex-end',
+    gap: '3px',
+    h: '48',
   }),
-  factName: css({ color: 'muted' }),
-  factValue: css({ fontVariantNumeric: 'tabular-nums' }),
-  waiting: css({ opacity: '0.5', transition: 'opacity 150ms ease' }),
-  chart: css({ display: 'flex', alignItems: 'flex-end', gap: '2px', h: '44' }),
   column: css({
     display: 'flex',
     alignItems: 'flex-end',
     flex: '1',
     h: 'full',
     minW: '0',
-    _hover: { '& > div': { bg: 'var(--tone)', opacity: '1' } },
+    _hover: { '& > div': { bg: 'var(--tone)' } },
   }),
   bar: css({
     w: 'full',
-    minH: '2px',
-    borderRadius: '3px 3px 0 0',
-    bg: 'var(--tone)',
-    opacity: '0.45',
+    minH: '3px',
+    borderRadius: '4px 4px 1px 1px',
+    bg: 'var(--soft)',
+    transition: 'background 100ms ease',
+  }),
+  average: css({
+    position: 'absolute',
+    insetX: '0',
+    borderTop: '1.5px dashed var(--tone)',
+    opacity: '0.5',
+    pointerEvents: 'none',
   }),
   axis: css({
+    ...mono,
     display: 'flex',
     justifyContent: 'space-between',
     color: 'faint',
-    fontFamily: 'mono',
-    fontSize: '0.7rem',
+    fontSize: '0.68rem',
   }),
-  ranked: css({ display: 'flex', flexDirection: 'column', gap: '3.5' }),
-  rankRow: css({ display: 'flex', alignItems: 'center', gap: '3', fontSize: '0.95rem' }),
-  rank: css({ w: '4', color: 'var(--tone)', fontFamily: 'mono', fontSize: '0.7rem' }),
-  rankName: css({ flex: '1', minW: '0' }),
-  detail: css({ color: 'muted', fontSize: '0.8rem' }),
-  count: css({
-    color: 'muted',
-    fontFamily: 'mono',
-    fontSize: '0.75rem',
-    fontVariantNumeric: 'tabular-nums',
+
+  now: css({ display: 'flex', alignItems: 'center', gap: '4', flex: '1' }),
+  nowText: css({ display: 'flex', flexDirection: 'column', gap: '1', minW: '0' }),
+  nowTrack: css({
+    fontSize: '1.15rem',
+    fontWeight: 'bold',
+    letterSpacing: '-0.01em',
+    lineHeight: '1.25',
   }),
-  track: css({ mt: '1.5', h: '4px', borderRadius: 'full', bg: 'var(--wash)' }),
-  fill: css({ h: 'full', borderRadius: 'full', bg: 'var(--tone)' }),
-  cover: css({
-    flexShrink: '0',
-    w: '10',
-    h: '10',
-    borderRadius: '6px',
-    bg: 'var(--wash)',
-    boxShadow: 'inset 0 0 0 1px rgb(0 0 0 / 6%)',
-    overflow: 'hidden',
-    '& img': { w: 'full', h: 'full', objectFit: 'cover' },
+  eq: css({ display: 'flex', alignItems: 'flex-end', gap: '2px', h: '3' }),
+  eqBar: css({
+    w: '3px',
+    h: 'full',
+    borderRadius: 'full',
+    bg: 'var(--tone)',
+    transformOrigin: 'bottom',
+    animation: 'eq 900ms ease-in-out infinite',
+    _motionReduce: { animation: 'none' },
   }),
-  rows: css({ display: 'flex', flexDirection: 'column' }),
-  row: css({
+  mascot: css({
+    position: 'absolute',
+    right: '4',
+    bottom: '3',
+    w: '16',
+    h: '16',
+    animation: 'bob 3s ease-in-out infinite',
+    _motionReduce: { animation: 'none' },
+  }),
+
+  ranked: css({ display: 'flex', flexDirection: 'column', gap: '1.5' }),
+  rankRow: css({
+    position: 'relative',
     display: 'flex',
     alignItems: 'center',
-    gap: '4',
-    py: '3',
-    borderTop: '1px dashed {colors.line}',
-    fontSize: '0.95rem',
-    _first: { borderTop: 'none', pt: '0' },
-  }),
-  grow: css({ flex: '1', minW: '0' }),
-  album: css({
-    display: { base: 'none', md: 'block' },
-    w: '14rem',
-    color: 'muted',
+    gap: '3',
+    minH: '11',
+    py: '2',
+    px: '2.5',
     fontSize: '0.85rem',
   }),
-  field: css({ display: 'flex', flexDirection: 'column', gap: '2' }),
+  rankFill: css({
+    position: 'absolute',
+    insetY: '0',
+    left: '0',
+    borderRadius: '8px',
+    bg: 'var(--wash)',
+  }),
+  above: css({ position: 'relative' }),
+  rank: css({ ...mono, position: 'relative', w: '4', color: 'var(--tone)', fontSize: '0.7rem' }),
+  rankName: css({ position: 'relative', flex: '1', minW: '0', lineHeight: '1.25' }),
+  detail: css({ color: 'muted', fontSize: '0.75rem' }),
+  count: css({ ...mono, position: 'relative', color: 'muted', fontSize: '0.72rem' }),
+
+  cover: css({
+    position: 'relative',
+    flexShrink: '0',
+    display: 'grid',
+    placeItems: 'center',
+    overflow: 'hidden',
+    bg: 'var(--soft)',
+    color: 'white',
+    fontWeight: 'bold',
+    '& img': { position: 'absolute', inset: '0', w: 'full', h: 'full', objectFit: 'cover' },
+  }),
+  coverSmall: css({ w: '7', h: '7', borderRadius: '5px', fontSize: '0.75rem' }),
+  coverLarge: css({
+    w: { base: '24', lg: '28' },
+    h: { base: '24', lg: '28' },
+    borderRadius: '12px',
+    fontSize: '2.5rem',
+    boxShadow: '0 6px 18px -6px var(--soft)',
+  }),
+
+  table: css({ display: 'flex', flexDirection: 'column' }),
+  row: css({
+    display: 'grid',
+    gridTemplateColumns: {
+      base: '1.75rem minmax(0, 1fr) 3.5rem',
+      md: '1.75rem minmax(0, 1.4fr) minmax(0, 1fr) 4rem',
+    },
+    alignItems: 'center',
+    gap: '3',
+    py: '2.5',
+    borderTop: '1px dashed {colors.line}',
+    fontSize: '0.85rem',
+    _first: { borderTop: 'none', pt: '0' },
+  }),
+  album: css({ display: { base: 'none', md: 'block' }, color: 'muted', fontSize: '0.8rem' }),
+  when: css({ ...mono, color: 'faint', fontSize: '0.72rem', textAlign: 'right' }),
+
+  field: css({ display: 'flex', flexDirection: 'column', gap: '1.5' }),
   code: css({
-    px: '3',
-    py: '2',
-    border: '1px solid {colors.line}',
-    bg: 'paper',
-    fontFamily: 'mono',
-    fontSize: '0.8rem',
+    ...mono,
+    px: '2.5',
+    py: '1.5',
+    borderRadius: '6px',
+    bg: 'var(--wash)',
+    fontSize: '0.75rem',
     wordBreak: 'break-all',
   }),
   form: css({ display: 'flex', gap: '2' }),
@@ -215,65 +285,71 @@ export const styles = {
     flex: '1',
     minW: '0',
     px: '3',
-    h: '9',
-    border: '1px solid {colors.line}',
-    bg: 'white',
-    fontSize: '0.9rem',
-    _placeholder: { color: 'faint' },
-    _focusVisible: { outline: 'none', borderColor: 'accent' },
-  }),
-  primary: css({
-    px: '4',
-    h: '9',
-    bg: 'ink',
-    color: 'white',
-    fontFamily: 'mono',
-    fontSize: '0.72rem',
-    letterSpacing: '0.1em',
-    textTransform: 'uppercase',
-    cursor: 'pointer',
-    transition: 'background 120ms ease',
-    _hover: { bg: 'var(--tone)' },
-    _disabled: { bg: 'var(--wash)', color: 'faint', cursor: 'not-allowed' },
-    _focusVisible: { outline: '2px solid', outlineColor: 'accent', outlineOffset: '2px' },
-  }),
-  secondary: css({
-    px: '3',
     h: '8',
     border: '1px solid {colors.line}',
-    color: 'muted',
-    fontFamily: 'mono',
-    fontSize: '0.7rem',
-    letterSpacing: '0.1em',
-    textTransform: 'uppercase',
+    borderRadius: '8px',
+    bg: 'white',
+    fontSize: '0.85rem',
+    _placeholder: { color: 'faint' },
+    _focusVisible: {
+      outline: 'none',
+      borderColor: 'var(--tone)',
+      boxShadow: '0 0 0 3px var(--wash)',
+    },
+  }),
+  primary: css({
+    px: '3.5',
+    h: '8',
+    borderRadius: '8px',
+    bg: 'var(--tone)',
+    color: 'white',
+    fontSize: '0.8rem',
+    fontWeight: 'medium',
     cursor: 'pointer',
-    _hover: { borderColor: 'var(--tone)', color: 'var(--tone)' },
-    _focusVisible: { outline: '2px solid', outlineColor: 'accent', outlineOffset: '2px' },
+    _hover: { filter: 'brightness(1.08)' },
+    _disabled: { bg: 'var(--wash)', color: 'faint', cursor: 'not-allowed' },
+    _focusVisible: focus,
+  }),
+  tokenRow: css({
+    display: 'flex',
+    alignItems: 'center',
+    gap: '3',
+    py: '2.5',
+    borderTop: '1px dashed {colors.line}',
+    fontSize: '0.85rem',
+  }),
+  grow: css({ flex: '1', minW: '0' }),
+  secondary: css({
+    px: '2.5',
+    h: '7',
+    borderRadius: '6px',
+    color: 'muted',
+    fontSize: '0.75rem',
+    cursor: 'pointer',
+    _hover: { bg: 'var(--wash)', color: 'var(--tone)' },
+    _focusVisible: focus,
   }),
   notice: css({
     display: 'flex',
     flexDirection: 'column',
     gap: '2',
     p: '3',
-    border: '1px solid var(--tone)',
+    borderRadius: '8px',
     bg: 'var(--wash)',
-    fontSize: '0.85rem',
+    fontSize: '0.8rem',
   }),
-  muted: css({ color: 'muted', fontSize: '0.9rem' }),
-  // One Sekai unit color per cell. Labels, ranks, bars, and buttons inside use it.
-  miku: css({ '--tone': '{colors.miku}', '--wash': '{colors.mikuWash}' }),
-  // A gradient, not a background color, so it paints over the cell's own color.
-  tinted: css({ backgroundImage: 'linear-gradient(var(--wash), var(--wash))' }),
-  leo: css({ '--tone': '{colors.leo}', '--wash': '{colors.leoWash}' }),
-  mmj: css({ '--tone': '{colors.mmj}', '--wash': '{colors.mmjWash}' }),
-  vbs: css({ '--tone': '{colors.vbs}', '--wash': '{colors.vbsWash}' }),
-  wxs: css({ '--tone': '{colors.wxs}', '--wash': '{colors.wxsWash}' }),
-  n25: css({ '--tone': '{colors.n25}', '--wash': '{colors.n25Wash}' }),
+  muted: css({ color: 'muted', fontSize: '0.85rem' }),
   alert: css({ color: 'red', fontSize: '0.85rem' }),
 }
 
+export const classes = (...names: ReadonlyArray<string | false>) =>
+  names.filter((name) => name !== false && name !== '').join(' ')
+
 const numbers = new Intl.NumberFormat('en')
 export const formatCount = (count: number) => numbers.format(count)
+
+const oneDecimal = new Intl.NumberFormat('en', { maximumFractionDigits: 1 })
+export const formatAverage = (value: number) => oneDecimal.format(value)
 
 const dateTime = new Intl.DateTimeFormat('en', {
   month: 'short',
@@ -284,6 +360,18 @@ const dateTime = new Intl.DateTimeFormat('en', {
 })
 export const formatWhen = (seconds: number) => dateTime.format(seconds * 1000)
 
+const shortDate = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' })
+
+/** `4m`, `3h`, then the date. */
+export const formatAgo = (seconds: number, now: number) => {
+  const minutes = Math.max(0, Math.floor((now - seconds) / 60))
+  if (minutes < 60) return `${minutes}m`
+  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)}h`
+  return shortDate.format(seconds * 1000)
+}
+
+type Bucket = ListenBrainz.ListeningActivity['payload']['listening_activity'][number]
+
 const dayLabel = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC' })
 const monthLabel = new Intl.DateTimeFormat('en', {
   month: 'short',
@@ -292,18 +380,53 @@ const monthLabel = new Intl.DateTimeFormat('en', {
 })
 
 /** `2026-12-03` → Dec 3, `2026-12` → Dec 2026. */
-const bucketLabel = (
-  bucket: ListenBrainz.ListeningActivity['payload']['listening_activity'][number],
-) => (bucket.time_range.length === 7 ? monthLabel : dayLabel).format(bucket.from_ts * 1000)
+export const bucketLabel = (bucket: Bucket) =>
+  (bucket.time_range.length === 7 ? monthLabel : dayLabel).format(bucket.from_ts * 1000)
 
-/** Listens per bucket as bars, tallest at full height, with the first and last bucket named. */
-export const ActivityChart = <M>(
+/** Only URLs a browser can load. The owner's tools may store other schemes. */
+const loadable = (url: string | null) =>
+  url !== null && /^(https?:|data:image\/)/.test(url) ? url : null
+
+/** The first character of a name, for a cover tile. */
+const initialOf = (name: string) => {
+  const point = name.trim().codePointAt(0)
+  return point === undefined ? '' : String.fromCodePoint(point).toUpperCase()
+}
+
+/**
+ * A release's cover over a tile with its first letter, so a missing image
+ * leaves the tile. The empty `alt` keeps a broken image from showing an icon.
+ */
+export const Cover = <M>(
   h: Html.H<M>,
-  buckets: ListenBrainz.ListeningActivity['payload']['listening_activity'],
+  url: string | null,
+  name: string,
+  size: 'small' | 'large' = 'small',
 ) => {
+  const src = loadable(url)
+  return h.div
+    .class(classes(styles.cover, size === 'small' ? styles.coverSmall : styles.coverLarge))
+    .attr('aria-hidden', 'true')
+    .children(initialOf(name), src !== null && h.img.attrs({ src, alt: '', loading: 'lazy' }))
+}
+
+/** Three bars that bounce while a track plays. */
+export const Equalizer = <M>(h: Html.H<M>) =>
+  h.span
+    .class(styles.eq)
+    .attr('aria-hidden', 'true')
+    .children(
+      ['0ms', '-300ms', '-600ms'].map((delay) =>
+        h.span.key(delay).class(styles.eqBar).style({ animationDelay: delay }),
+      ),
+    )
+
+/** Listens per bucket as bars, with a dashed line at the average. */
+export const ActivityChart = <M>(h: Html.H<M>, buckets: ReadonlyArray<Bucket>) => {
   const peak = Math.max(1, ...buckets.map((bucket) => bucket.listen_count))
-  const first = buckets[0]
-  const last = buckets.at(-1)
+  const average =
+    buckets.reduce((sum, bucket) => sum + bucket.listen_count, 0) / Math.max(1, buckets.length)
+  const middle = buckets[Math.floor(buckets.length / 2)]
   return h.div.class(css({ display: 'flex', flexDirection: 'column', gap: '2' })).children(
     h.div
       .class(styles.chart)
@@ -319,30 +442,16 @@ export const ActivityChart = <M>(
               h.div.class(styles.bar).style({ height: `${(bucket.listen_count / peak) * 100}%` }),
             ),
         ),
+        h.div.class(styles.average).style({ bottom: `${(average / peak) * 100}%` }),
       ),
     h.div
       .class(styles.axis)
       .children(
-        h.span.children(first === undefined ? '' : bucketLabel(first)),
-        h.span.children(last === undefined ? '' : bucketLabel(last)),
+        [buckets[0], middle, buckets.at(-1)].map((bucket, index) =>
+          h.span.key(String(index)).children(bucket === undefined ? '' : bucketLabel(bucket)),
+        ),
       ),
   )
-}
-
-/** Only URLs a browser can load. The owner's tools may store other schemes. */
-const loadable = (url: string | null) =>
-  url !== null && /^(https?:|data:image\/)/.test(url) ? url : null
-
-/**
- * A release's cover, or a tile in the cell's color while there is none. The
- * empty `alt` keeps a missing Cover Art Archive image from showing an icon.
- */
-export const Cover = <M>(h: Html.H<M>, url: string | null) => {
-  const src = loadable(url)
-  return h.div
-    .class(styles.cover)
-    .attr('aria-hidden', 'true')
-    .children(src !== null && h.img.attrs({ src, alt: '', loading: 'lazy' }))
 }
 
 /** `cover` is left out for lists without covers, such as artists. */
@@ -353,42 +462,30 @@ export type RankedItem = Readonly<{
   cover?: string | null
 }>
 
-/** A top list: rank, name, count, and a bar scaled to the first entry. */
+/** A top list. Each row's tinted fill is its count against the first row's. */
 export const RankedList = <M>(h: Html.H<M>, items: ReadonlyArray<RankedItem>) => {
   const top = Math.max(1, items[0]?.count ?? 1)
   return items.length === 0
     ? h.p.class(styles.muted).children('No listens in this range.')
-    : h.ol
-        .class(styles.ranked)
-        .children(
-          items.map((item, index) =>
-            h.li
-              .key(`${index}:${item.name}`)
-              .children(
-                h.div
-                  .class(styles.rankRow)
-                  .children(
-                    h.span.class(styles.rank).children(String(index + 1)),
-                    item.cover !== undefined && Cover(h, item.cover),
-                    h.div
-                      .class(styles.rankName)
-                      .children(
-                        h.p.class(styles.ellipsis).attr('title', item.name).children(item.name),
-                        item.detail !== null &&
-                          h.p
-                            .class([styles.detail, styles.ellipsis].join(' '))
-                            .children(item.detail),
-                        h.div
-                          .class(styles.track)
-                          .children(
-                            h.div
-                              .class(styles.fill)
-                              .style({ width: `${(item.count / top) * 100}%` }),
-                          ),
-                      ),
-                    h.span.class(styles.count).children(formatCount(item.count)),
-                  ),
-              ),
-          ),
-        )
+    : h.ol.class(styles.ranked).children(
+        items.map((item, index) =>
+          h.li
+            .key(`${index}:${item.name}:${item.detail ?? ''}`)
+            .class(styles.rankRow)
+            .children(
+              h.div.class(styles.rankFill).style({ width: `${(item.count / top) * 100}%` }),
+              h.span.class(styles.rank).children(String(index + 1)),
+              item.cover !== undefined &&
+                h.div.class(styles.above).children(Cover(h, item.cover, item.name)),
+              h.div
+                .class(styles.rankName)
+                .children(
+                  h.p.class(styles.ellipsis).attr('title', item.name).children(item.name),
+                  item.detail !== null &&
+                    h.p.class(classes(styles.detail, styles.ellipsis)).children(item.detail),
+                ),
+              h.span.class(styles.count).children(formatCount(item.count)),
+            ),
+        ),
+      )
 }

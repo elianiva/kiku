@@ -2,7 +2,7 @@ import { Effect, Layer, Schema } from 'effect'
 import { AsyncResult } from 'effect/reactivity'
 import { Command, Component, Head, UiSchema } from 'effect/ui'
 import { Html } from 'effect/ui/html'
-import { LISTENBRAINZ_PATH } from '@kiku/rpc'
+import { LISTENBRAINZ_PATH, type ListenBrainz } from '@kiku/rpc'
 import { ApiRpc } from '../platform/rpc.ts'
 import {
   Activity,
@@ -18,7 +18,19 @@ import {
   TopReleases,
   toApiError,
 } from './queries.ts'
-import { ActivityChart, Cover, RankedList, formatCount, formatWhen, styles } from './ui.ts'
+import {
+  ActivityChart,
+  Cover,
+  Equalizer,
+  RankedList,
+  bucketLabel,
+  classes,
+  formatAgo,
+  formatAverage,
+  formatCount,
+  formatWhen,
+  styles,
+} from './ui.ts'
 
 export const Message = UiSchema.TaggedEnum({
   SelectedRange: { range: Range },
@@ -122,273 +134,354 @@ const MainDef = Html.component({
   },
 })
 
-/** A dimmed placeholder while a stat loads, the value once it arrives. */
-const statValue = <A>(result: AsyncResult.AsyncResult<A, unknown>, read: (value: A) => number) =>
-  AsyncResult.isSuccess(result) ? formatCount(read(result.value)) : '—'
+/** A dash while a stat loads, the value once it arrives. */
+const statValue = <A>(result: AsyncResult.AsyncResult<A, unknown>, read: (value: A) => string) =>
+  AsyncResult.isSuccess(result) ? read(result.value) : '—'
 
-const header = MainDef.fragment((h) =>
+const nowSeconds = () => Math.floor(Date.now() / 1000)
+
+type ActivityStats = ListenBrainz.ListeningActivity
+const totalOf = (a: ActivityStats) =>
+  a.payload.listening_activity.reduce((n, b) => n + b.listen_count, 0)
+const daysOf = (a: ActivityStats) =>
+  Math.max(1, Math.round((a.payload.to_ts - a.payload.from_ts) / 86400))
+const peakOf = (a: ActivityStats) =>
+  a.payload.listening_activity.reduce<
+    ActivityStats['payload']['listening_activity'][number] | undefined
+  >(
+    (best, bucket) =>
+      best === undefined || bucket.listen_count > best.listen_count ? bucket : best,
+    undefined,
+  )
+
+const waiting = (result: { readonly waiting: boolean }) => result.waiting && styles.waiting
+
+const header = MainDef.fragment((h, range: Range) =>
   h.header.class(styles.header).children(
-    h.div.class(styles.headerInner).children(
-      h.span
-        .class(styles.brand)
-        .children(h.img.class(styles.logo).attrs({ src: '/kiku.svg', alt: '' }), 'Kiku'),
-      AsyncResult.isSuccess(h.queries.owner) && [
-        h.span.class(styles.slash).attr('aria-hidden', 'true').children('/'),
-        h.span.class(styles.user).children(h.queries.owner.value.userName),
-      ],
-      AsyncResult.isSuccess(h.queries.playing) &&
-        h.queries.playing.value.payload.listens.map((listen) =>
-          h.div
-            .key('playing')
-            .class(styles.playing)
-            .attr('title', 'Playing now')
-            .children(
-              h.span.class(styles.pulse).attr('aria-hidden', 'true'),
-              h.span
-                .class(styles.ellipsis)
-                .children(
-                  `${listen.track_metadata.track_name} · ${listen.track_metadata.artist_name}`,
-                ),
-            ),
+    h.span
+      .class(styles.brand)
+      .children(h.img.class(styles.logo).attrs({ src: '/kiku.svg', alt: '' }), 'Kiku'),
+    AsyncResult.isSuccess(h.queries.owner) && [
+      h.span.class(styles.slash).attr('aria-hidden', 'true').children('/'),
+      h.span.class(styles.user).children(h.queries.owner.value.userName),
+    ],
+    h.div
+      .class(styles.segmented)
+      .attr('role', 'group')
+      .attr('aria-label', 'Range')
+      .children(
+        ranges.map(([value, label]) =>
+          h.button
+            .key(value)
+            .class(styles.segment)
+            .attr('type', 'button')
+            .attr('aria-pressed', value === range ? 'true' : 'false')
+            .on('click', Message.SelectedRange({ range: value }))
+            .children(label),
         ),
-    ),
+      ),
   ),
 )
 
-const overview = MainDef.fragment((h, range: Range) => {
+const kpis = MainDef.fragment((h) => {
   const { activity, artists, releases, recordings } = h.queries
-  const waiting = (result: { readonly waiting: boolean }) => (result.waiting ? styles.waiting : '')
-  const cell = (...extra: ReadonlyArray<string>) => [styles.cell, ...extra].join(' ')
-  return h.section.class([styles.frame, styles.cols3].join(' ')).children(
-    h.div.class(cell(styles.hero, styles.vbs, waiting(activity))).children(
-      h.div.class(styles.heroTop).children(
-        h.h1.class(styles.label).children('Listens'),
-        h.div
-          .class(styles.segmented)
-          .attr('role', 'group')
-          .attr('aria-label', 'Range')
-          .children(
-            ranges.map(([value, label]) =>
-              h.button
-                .key(value)
-                .class(styles.segment)
-                .attr('type', 'button')
-                .attr('aria-pressed', value === range ? 'true' : 'false')
-                .on('click', Message.SelectedRange({ range: value }))
-                .children(label),
-            ),
-          ),
+  const peak = AsyncResult.isSuccess(activity) ? peakOf(activity.value) : undefined
+  const cells: ReadonlyArray<
+    readonly [tone: string, label: string, value: string, note: string | null, wait: string | false]
+  > = [
+    [
+      classes(styles.vbs, styles.filled),
+      'Listens',
+      statValue(activity, (a) => formatCount(totalOf(a))),
+      null,
+      waiting(activity),
+    ],
+    [
+      styles.miku,
+      'Per day',
+      statValue(activity, (a) => formatAverage(totalOf(a) / daysOf(a))),
+      null,
+      waiting(activity),
+    ],
+    [
+      styles.mmj,
+      'Peak',
+      peak === undefined ? '—' : formatCount(peak.listen_count),
+      peak === undefined ? null : bucketLabel(peak),
+      waiting(activity),
+    ],
+    [
+      styles.leo,
+      'Artists',
+      statValue(artists, (a) => formatCount(a.payload.total_artist_count)),
+      null,
+      waiting(artists),
+    ],
+    [
+      styles.wxs,
+      'Albums',
+      statValue(releases, (a) => formatCount(a.payload.total_release_count)),
+      null,
+      waiting(releases),
+    ],
+    [
+      styles.n25,
+      'Tracks',
+      statValue(recordings, (a) => formatCount(a.payload.total_recording_count)),
+      null,
+      waiting(recordings),
+    ],
+  ]
+  return cells.map(([tone, label, value, note, wait]) =>
+    h.div
+      .key(label)
+      .class(classes(styles.cell, styles.kpi, tone, wait))
+      .children(
+        h.p.class(styles.label).children(label),
+        h.p.class(styles.kpiValue).children(value),
+        note !== null && h.p.class(styles.kpiNote).children(note),
       ),
-      h.p
-        .class(styles.big)
-        .children(
-          statValue(activity, (a) =>
-            a.payload.listening_activity.reduce((n, b) => n + b.listen_count, 0),
-          ),
-        ),
-    ),
-    h.div.class(cell(styles.miku, styles.tinted, waiting(artists))).children(
-      h.h2.class(styles.label).children('Totals'),
-      h.dl.class(styles.facts).children(
-        [
-          ['Artists', statValue(artists, (a) => a.payload.total_artist_count)],
-          ['Albums', statValue(releases, (a) => a.payload.total_release_count)],
-          ['Tracks', statValue(recordings, (a) => a.payload.total_recording_count)],
-        ].map(([name, value]) =>
-          h.div
-            .key(name!)
-            .class(styles.fact)
-            .children(
-              h.dt.class(styles.factName).children(name!),
-              h.dd.class(styles.factValue).children(value!),
-            ),
-        ),
-      ),
-      h.img.class(styles.mascot).attrs({ src: '/kiku.svg', alt: '' }),
-    ),
-    h.div.class(cell(styles.wide, styles.mmj, waiting(activity))).children(
+  )
+})
+
+const activityCell = MainDef.fragment((h) =>
+  h.section
+    .class(classes(styles.cell, styles.chartCell, styles.mmj, waiting(h.queries.activity)))
+    .children(
       h.h2.class(styles.label).children('Activity'),
-      AsyncResult.match(activity, {
+      AsyncResult.match(h.queries.activity, {
         onInitial: () => h.div.class(styles.chart),
         onFailure: () => h.p.class(styles.alert).children('Could not load the activity.'),
         onSuccess: ({ value }) => ActivityChart(h, value.payload.listening_activity),
       }),
     ),
-    h.div.class(cell(styles.leo, waiting(artists))).children(
-      h.h2.class(styles.label).children('Top artists'),
-      AsyncResult.match(artists, {
-        onInitial: () => null,
-        onFailure: () => h.p.class(styles.alert).children('Could not load the artists.'),
-        onSuccess: ({ value }) =>
-          RankedList(
-            h,
-            value.payload.artists.map((a) => ({
-              name: a.artist_name,
-              detail: null,
-              count: a.listen_count,
-            })),
-          ),
-      }),
-    ),
-    h.div.class(cell(styles.wxs, waiting(releases))).children(
-      h.h2.class(styles.label).children('Top albums'),
-      AsyncResult.match(releases, {
-        onInitial: () => null,
-        onFailure: () => h.p.class(styles.alert).children('Could not load the albums.'),
-        onSuccess: ({ value }) =>
-          RankedList(
-            h,
-            value.payload.releases.map((r) => ({
-              name: r.release_name,
-              detail: r.artist_name,
-              count: r.listen_count,
-              cover: r.cover_url,
-            })),
-          ),
-      }),
-    ),
-    h.div.class(cell(styles.n25, waiting(recordings))).children(
-      h.h2.class(styles.label).children('Top tracks'),
-      AsyncResult.match(recordings, {
-        onInitial: () => null,
-        onFailure: () => h.p.class(styles.alert).children('Could not load the tracks.'),
-        onSuccess: ({ value }) =>
-          RankedList(
-            h,
-            value.payload.recordings.map((r) => ({
-              name: r.track_name,
-              detail: r.artist_name,
-              count: r.listen_count,
-              cover: r.cover_url,
-            })),
-          ),
-      }),
-    ),
-  )
+)
+
+const nowCell = MainDef.fragment((h) => {
+  const playing = AsyncResult.isSuccess(h.queries.playing)
+    ? h.queries.playing.value.payload.listens[0]
+    : undefined
+  const last = AsyncResult.isSuccess(h.queries.listens)
+    ? h.queries.listens.value.payload.listens[0]
+    : undefined
+  const track = playing?.track_metadata ?? last?.track_metadata
+  return h.section
+    .class(classes(styles.cell, styles.nowCell, styles.miku, styles.filled))
+    .children(
+      h.div
+        .class(styles.head)
+        .children(
+          h.h2.class(styles.label).children(playing !== undefined ? 'Playing now' : 'Last played'),
+          playing !== undefined
+            ? Equalizer(h)
+            : last !== undefined &&
+                h.span.class(styles.aside).children(formatAgo(last.listened_at, nowSeconds())),
+        ),
+      track === undefined
+        ? h.p.class(styles.muted).children('No listens yet.')
+        : h.div
+            .class(styles.now)
+            .children(
+              Cover(h, track.cover_url, track.release_name ?? track.track_name, 'large'),
+              h.div
+                .class(styles.nowText)
+                .children(
+                  h.p.class(styles.nowTrack).children(track.track_name),
+                  h.p.class(styles.muted).children(track.artist_name),
+                  track.release_name !== null &&
+                    h.p.class(styles.detail).children(track.release_name),
+                ),
+            ),
+      h.img.class(styles.mascot).attrs({ src: '/kiku.svg', alt: '' }),
+    )
+})
+
+const tops = MainDef.fragment((h) => {
+  const { artists, releases, recordings } = h.queries
+  return [
+    h.section
+      .key('artists')
+      .class(classes(styles.cell, styles.third, styles.leo, waiting(artists)))
+      .children(
+        h.h2.class(styles.label).children('Top artists'),
+        AsyncResult.match(artists, {
+          onInitial: () => null,
+          onFailure: () => h.p.class(styles.alert).children('Could not load the artists.'),
+          onSuccess: ({ value }) =>
+            RankedList(
+              h,
+              value.payload.artists.map((a) => ({
+                name: a.artist_name,
+                detail: null,
+                count: a.listen_count,
+              })),
+            ),
+        }),
+      ),
+    h.section
+      .key('albums')
+      .class(classes(styles.cell, styles.third, styles.wxs, waiting(releases)))
+      .children(
+        h.h2.class(styles.label).children('Top albums'),
+        AsyncResult.match(releases, {
+          onInitial: () => null,
+          onFailure: () => h.p.class(styles.alert).children('Could not load the albums.'),
+          onSuccess: ({ value }) =>
+            RankedList(
+              h,
+              value.payload.releases.map((r) => ({
+                name: r.release_name,
+                detail: r.artist_name,
+                count: r.listen_count,
+                cover: r.cover_url,
+              })),
+            ),
+        }),
+      ),
+    h.section
+      .key('tracks')
+      .class(classes(styles.cell, styles.third, styles.n25, waiting(recordings)))
+      .children(
+        h.h2.class(styles.label).children('Top tracks'),
+        AsyncResult.match(recordings, {
+          onInitial: () => null,
+          onFailure: () => h.p.class(styles.alert).children('Could not load the tracks.'),
+          onSuccess: ({ value }) =>
+            RankedList(
+              h,
+              value.payload.recordings.map((r) => ({
+                name: r.track_name,
+                detail: r.artist_name,
+                count: r.listen_count,
+                cover: r.cover_url,
+              })),
+            ),
+        }),
+      ),
+  ]
 })
 
 const recent = MainDef.fragment((h) =>
-  h.section.class(styles.frame).children(
-    h.div.class([styles.cell, styles.miku].join(' ')).children(
-      h.h2.class(styles.label).children('Recent listens'),
-      AsyncResult.match(h.queries.listens, {
-        onInitial: () => null,
-        onFailure: () => h.p.class(styles.alert).children('Could not load the listens.'),
-        onSuccess: ({ value }) =>
-          value.payload.listens.length === 0
-            ? h.p.class(styles.muted).children('No listens yet.')
-            : h.ul.class(styles.rows).children(
-                value.payload.listens.map((listen) =>
-                  h.li
-                    .key(
-                      `${listen.listened_at}:${listen.track_metadata.artist_name}:${listen.track_metadata.track_name}`,
-                    )
-                    .class(styles.row)
-                    .children(
-                      Cover(h, listen.track_metadata.cover_url),
-                      h.div
-                        .class(styles.grow)
-                        .children(
-                          h.p.class(styles.ellipsis).children(listen.track_metadata.track_name),
-                          h.p
-                            .class([styles.detail, styles.ellipsis].join(' '))
-                            .children(listen.track_metadata.artist_name),
-                        ),
-                      h.p
-                        .class([styles.album, styles.ellipsis].join(' '))
-                        .children(listen.track_metadata.release_name ?? ''),
-                      h.p.class(styles.count).children(formatWhen(listen.listened_at)),
+  h.section.class(classes(styles.cell, styles.recentCell, styles.vbs)).children(
+    h.h2.class(styles.label).children('Recent listens'),
+    AsyncResult.match(h.queries.listens, {
+      onInitial: () => null,
+      onFailure: () => h.p.class(styles.alert).children('Could not load the listens.'),
+      onSuccess: ({ value }) =>
+        value.payload.listens.length === 0
+          ? h.p.class(styles.muted).children('No listens yet.')
+          : h.ul.class(styles.table).children(
+              value.payload.listens.map((listen) =>
+                h.li
+                  .key(
+                    `${listen.listened_at}:${listen.track_metadata.artist_name}:${listen.track_metadata.track_name}`,
+                  )
+                  .class(styles.row)
+                  .children(
+                    Cover(
+                      h,
+                      listen.track_metadata.cover_url,
+                      listen.track_metadata.release_name ?? listen.track_metadata.track_name,
                     ),
-                ),
+                    h.div
+                      .class(styles.grow)
+                      .children(
+                        h.p.class(styles.ellipsis).children(listen.track_metadata.track_name),
+                        h.p
+                          .class(classes(styles.detail, styles.ellipsis))
+                          .children(listen.track_metadata.artist_name),
+                      ),
+                    h.p
+                      .class(classes(styles.album, styles.ellipsis))
+                      .children(listen.track_metadata.release_name ?? ''),
+                    h.p
+                      .class(styles.when)
+                      .attr('title', formatWhen(listen.listened_at))
+                      .children(formatAgo(listen.listened_at, nowSeconds())),
+                  ),
               ),
-      }),
-    ),
+            ),
+    }),
   ),
 )
 
-const settings = MainDef.fragment((h, model: typeof Model.Type) =>
-  h.div.class([styles.frame, styles.cols2].join(' ')).children(
-    h.section
-      .class([styles.cell, styles.mmj].join(' '))
+const setup = MainDef.fragment((h, model: typeof Model.Type) =>
+  h.section.class(classes(styles.cell, styles.setupCell, styles.mmj)).children(
+    h.h2.class(styles.label).children('Scrobbler'),
+    h.div
+      .class(styles.field)
       .children(
-        h.h2.class(styles.label).children('Scrobbler'),
-        h.div
-          .class(styles.field)
-          .children(
-            h.p.class(styles.label).children('ListenBrainz URL'),
-            h.code
-              .class(styles.code)
-              .children(`${location.origin}${LISTENBRAINZ_PATH.replace(/\/1$/, '')}`),
-          ),
-        AsyncResult.isSuccess(h.queries.owner) &&
-          h.div
-            .class(styles.field)
-            .children(
-              h.p.class(styles.label).children('User name'),
-              h.code.class(styles.code).children(h.queries.owner.value.userName),
-            ),
+        h.p.class(styles.detail).children('ListenBrainz URL'),
+        h.code
+          .class(styles.code)
+          .children(`${location.origin}${LISTENBRAINZ_PATH.replace(/\/1$/, '')}`),
       ),
-    h.section.class([styles.cell, styles.vbs].join(' ')).children(
-      h.h2.class(styles.label).children('Tokens'),
-      h.form
-        .class(styles.form)
-        .on('submit', Message.SubmittedTokenForm())
+    AsyncResult.isSuccess(h.queries.owner) &&
+      h.div
+        .class(styles.field)
         .children(
-          h.input
-            .class(styles.input)
-            .attrs({ type: 'text', 'aria-label': 'Token label', placeholder: 'Pano Scrobbler' })
-            .value(model.label)
-            .on('input', ({ value }) => Message.UpdatedLabel({ label: value })),
-          h.button
-            .class(styles.primary)
-            .attr('type', 'submit')
-            .disabled(h.isRunning(CreateToken) || model.label.trim() === '')
-            .children('Create'),
+          h.p.class(styles.detail).children('User name'),
+          h.code.class(styles.code).children(h.queries.owner.value.userName),
         ),
-      model.created !== null &&
-        h.div
-          .attr('role', 'status')
-          .class(styles.notice)
-          .children(
-            h.p.children(`Copy the token for ${model.created.label} now. Kiku shows it once.`),
-            h.code.class(styles.code).children(model.created.token),
-          ),
-      model.error !== null && h.p.class(styles.alert).attr('role', 'alert').children(model.error),
-      AsyncResult.match(h.queries.tokens, {
-        onInitial: () => null,
-        onFailure: () => h.p.class(styles.alert).children('Could not load the tokens.'),
-        onSuccess: ({ value }) =>
-          value.length === 0
-            ? h.p.class(styles.muted).children('No tokens yet.')
-            : h.ul.class(styles.rows).children(
-                value.map((token) =>
-                  h.li
-                    .key(token.id)
-                    .class(styles.row)
-                    .children(
-                      h.div
-                        .class(styles.grow)
-                        .children(
-                          h.p.class(styles.ellipsis).children(token.label),
-                          h.p
-                            .class(styles.detail)
-                            .children(
-                              token.lastUsedAt === null
-                                ? 'Never used'
-                                : `Last used ${formatWhen(token.lastUsedAt)}`,
-                            ),
-                        ),
-                      h.button
-                        .class(styles.secondary)
-                        .attr('type', 'button')
-                        .attr('aria-label', `Revoke ${token.label}`)
-                        .on('click', Message.ClickedRevoke({ id: token.id }))
-                        .children('Revoke'),
-                    ),
-                ),
+    h.h2.class(styles.label).children('Tokens'),
+    h.form
+      .class(styles.form)
+      .on('submit', Message.SubmittedTokenForm())
+      .children(
+        h.input
+          .class(styles.input)
+          .attrs({ type: 'text', 'aria-label': 'Token label', placeholder: 'Pano Scrobbler' })
+          .value(model.label)
+          .on('input', ({ value }) => Message.UpdatedLabel({ label: value })),
+        h.button
+          .class(styles.primary)
+          .attr('type', 'submit')
+          .disabled(h.isRunning(CreateToken) || model.label.trim() === '')
+          .children('Create'),
+      ),
+    model.created !== null &&
+      h.div
+        .attr('role', 'status')
+        .class(styles.notice)
+        .children(
+          h.p.children(`Copy the token for ${model.created.label} now. Kiku shows it once.`),
+          h.code.class(styles.code).children(model.created.token),
+        ),
+    model.error !== null && h.p.class(styles.alert).attr('role', 'alert').children(model.error),
+    AsyncResult.match(h.queries.tokens, {
+      onInitial: () => null,
+      onFailure: () => h.p.class(styles.alert).children('Could not load the tokens.'),
+      onSuccess: ({ value }) =>
+        value.length === 0
+          ? h.p.class(styles.muted).children('No tokens yet.')
+          : h.ul.children(
+              value.map((token) =>
+                h.li
+                  .key(token.id)
+                  .class(styles.tokenRow)
+                  .children(
+                    h.div
+                      .class(styles.grow)
+                      .children(
+                        h.p.class(styles.ellipsis).children(token.label),
+                        h.p
+                          .class(styles.detail)
+                          .children(
+                            token.lastUsedAt === null
+                              ? 'Never used'
+                              : `Last used ${formatWhen(token.lastUsedAt)}`,
+                          ),
+                      ),
+                    h.button
+                      .class(styles.secondary)
+                      .attr('type', 'button')
+                      .attr('aria-label', `Revoke ${token.label}`)
+                      .on('click', Message.ClickedRevoke({ id: token.id }))
+                      .children('Revoke'),
+                  ),
               ),
-      }),
-    ),
+            ),
+    }),
   ),
 )
 
@@ -414,16 +507,16 @@ export const Main = MainDef.make({
     h.div
       .class(styles.shell)
       .children(
-        header(h),
+        header(h, model.range),
         h.main
-          .class(styles.page)
+          .class(styles.dash)
           .children(
             AsyncResult.isFailure(h.queries.owner)
               ? h.p
-                  .class(styles.alert)
+                  .class(classes(styles.cell, styles.alert))
                   .attr('role', 'alert')
                   .children('Sign in with Cloudflare Access as the owner.')
-              : [overview(h, model.range), recent(h), settings(h, model)],
+              : [...kpis(h), activityCell(h), nowCell(h), ...tops(h), recent(h), setup(h, model)],
           ),
       ),
 }).pipe(Component.provide(Layer.mergeAll(QueriesLive, CreateToken.layer, RevokeToken.layer)))

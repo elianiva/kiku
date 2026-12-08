@@ -51,7 +51,7 @@ export class RecentListens extends Query.Service<RecentListens>()('kiku/RecentLi
     Effect.gen(function* () {
       const client = yield* ListenBrainzClient
       return ({ userName }) =>
-        client.get(`${user(userName)}/listens`, ListenBrainz.Listens, { count: 10 })
+        client.get(`${user(userName)}/listens`, ListenBrainz.Listens, { count: 12 })
     }),
   )
 }
@@ -75,7 +75,7 @@ export const Range = Schema.Literals(['week', 'month', 'year', 'all_time'])
 export type Range = typeof Range.Type
 
 const StatsArgs = { userName: Schema.String, range: Range }
-const TOP_COUNT = 8
+const TOP_COUNT = 10
 
 export class TopArtists extends Query.Service<TopArtists>()('kiku/TopArtists', {
   args: StatsArgs,

@@ -20,7 +20,7 @@ const App = Layer.suspend(() =>
   BrowserHost.mount(Main, {}, document.getElementById('root')!, {
     fallback: (_failure, h) =>
       h.main
-        .class(styles.page)
+        .class(styles.cell)
         .children(
           h.h1.children('Something went wrong.'),
           h.p.children('Reload the page to retry.'),

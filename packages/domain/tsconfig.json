@@ -1,0 +1,22 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "overrides": [
+          {
+            "include": ["src/*.middleware.ts"],
+            "options": { "allowedUnstableApis": ["effect/rpc"] }
+          },
+          {
+            "include": ["test/**/*.test.ts"],
+            "options": { "allowedUnstableApis": ["@effect/vitest"] }
+          }
+        ]
+      }
+    ]
+  },
+  "include": ["src/**/*.ts", "test/**/*.ts", "vitest.config.ts"]
+}

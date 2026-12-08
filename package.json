@@ -15,16 +15,17 @@
     "test": "turbo run test",
     "rename": "node scripts/rename.mjs",
     "deploy": "alchemy deploy --stage prod",
-    "seed": "node scripts/seed-listens.mjs"
+    "seed": "node scripts/seed-listens.ts"
   },
   "devDependencies": {
     "@alchemy.run/cloudflare": "2.0.0-beta.88",
+    "@alchemy.run/domain": "2.0.0-beta.88",
     "@cloudflare/workers-types": "5.20261201.1",
     "@effect/language-service": "0.87.5",
     "@effect/platform-node": "4.2.0",
     "@effect/tsgo": "0.74.4",
-    "@kiku/rpc": "workspace:*",
-    "@sentry/rollup-plugin": "11.23.0",
+    "@kiku/domain": "workspace:*",
+    "@kiku/server": "workspace:*",
     "@types/node": "26.6.11",
     "alchemy": "2.0.0-beta.88",
     "effect": "4.2.0",

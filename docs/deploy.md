@@ -1,6 +1,6 @@
 # Deploy
 
-Alchemy deploys the website Worker and the API Worker as one stack. The website
+Alchemy deploys the website Worker and the `KikuWorker` as one stack. The website
 Worker reaches the API through a service binding, so the API has no public URL.
 Kiku serves on `kiku.elianiva.com` behind Cloudflare Access. This page covers
 the first deploy and the CI deploy.
@@ -65,8 +65,8 @@ Alchemy state documentation instead of removing the resource by hand.
 
 ## Domain and Cloudflare Access
 
-`alchemy.run.ts` holds the production hostname, the ListenBrainz user name in
-API paths (`elianiva`), and the Access team
+`packages/server/src/Site.ts` holds the production hostname, the ListenBrainz
+user name in API paths (`elianiva`), and the Access team
 (`https://elianiva.cloudflareaccess.com`). Only the owner email comes from the
 environment, so it stays out of this public repository.
 
@@ -76,9 +76,9 @@ hostname and allows only `OWNER_EMAIL`. `ScrobblerBypass` covers
 the API checks its own tokens there. Access applies the more specific path
 first.
 
-The API Worker verifies the `Cf-Access-Jwt-Assertion` header itself: the
-website Worker forwards requests through a service binding, which does not
-carry `ctx.access`.
+The `KikuWorker` verifies the `Cf-Access-Jwt-Assertion` header itself in its
+`OwnerSession` middleware: the website Worker forwards requests through a
+service binding, which does not carry `ctx.access`.
 
 ## Secrets and environment variables
 
@@ -102,6 +102,6 @@ Revert the bad commit on `main`, and CI deploys the result. For an urgent
 rollback, check out the commit that worked and run `pnpm deploy`. Do not run
 `alchemy destroy` against production without a backup plan.
 
-After a deploy, check the website URL, the Workers logs, and the RPC call from
-the app. [Production](production.md) lists the settings to review before real
+After a deploy, check the website URL, the Workers logs, and the owner's page:
+its tokens list loads only when the Access check passes. [Production](production.md) lists the settings to review before real
 traffic.

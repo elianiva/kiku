@@ -1,7 +1,7 @@
 # Development services for orbs. `amp orb services ensure` starts what is missing and prints the portal URLs.
 services:
   web:
-    # Alchemy dev runs the website and API Workers together. The website port is fixed in alchemy.run.ts.
+    # Alchemy dev runs the website and the KikuWorker together. The website port is fixed in alchemy.run.ts.
     command: pnpm dev
     port: 5173
     health: /

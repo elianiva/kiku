@@ -1,0 +1,26 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["@cloudflare/workers-types", "node"],
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "overrides": [
+          {
+            "include": ["src/**/*.ts", "test/**/*.ts"],
+            "options": {
+              "allowedUnstableApis": [
+                "effect/crypto",
+                "effect/http",
+                "effect/http-api",
+                "effect/jose",
+                "@effect/vitest"
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "include": ["src/**/*.ts", "test/**/*.ts", "vitest.config.ts"]
+}

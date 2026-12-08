@@ -57,11 +57,13 @@ curl -X POST "$KIKU/api/listenbrainz/1/kiku/covers" \
 Another client sends `Authorization: Token <token>` to
 `<url>/1/submit-listens`, as it would to listenbrainz.org.
 
-## Apps and packages
+## Packages
 
-- `apps/web` — Effect UI application, website Worker, and static assets.
-- `apps/backend` — Effect RPC handlers, the API Worker entry, and the platform adapters.
-- `packages/rpc` — the wire contract: RPC groups, schemas, declared errors, and the API path prefix.
+Kiku is modeled with [Alchemy Domain](https://alchemy.run/domain/).
+
+- `packages/domain` holds the Kiku model: listening days, the player, scrobbler tokens, release covers, and the queries over the library.
+- `packages/server` hosts the model on Durable Objects in the `KikuWorker`, with the library in D1, and serves the ListenBrainz API.
+- `packages/web` holds the Effect UI page, its website Worker, and static assets.
 
 ## Get started
 
@@ -72,7 +74,7 @@ pnpm install
 pnpm dev
 ```
 
-The Alchemy stack creates the website and API Workers.
+The Alchemy stack runs the website and the `KikuWorker` in workerd, with the Durable Objects and D1 local.
 
 `pnpm seed` fills the running local stack with about two years of fake listens,
 so the stats have something to show.
@@ -80,11 +82,12 @@ so the stats have something to show.
 ## Environment
 
 Copy `.env.example` to `.env`. Sentry is optional: without a DSN the browser and
-both Workers keep the SDK off. The source-map upload also needs
+the website Worker keep the SDK off. The source-map upload also needs
 `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, and `SENTRY_PROJECT`.
 
 A deploy also needs `OWNER_EMAIL`, the Access identity allowed in. The hostname,
-the ListenBrainz user name, and the Access team live in `alchemy.run.ts`.
+the ListenBrainz user name, and the Access team live in
+`packages/server/src/Site.ts`.
 `pnpm dev` uses placeholders and skips Access.
 
 The rate limit is declared in `alchemy.run.ts`. Change its `namespaceId` to a
@@ -116,15 +119,13 @@ pnpm build
 [Deploy](docs/deploy.md) for the token, state store, custom domain, and the CI
 deploy on every push to `main`.
 
-The API Worker has no `workers.dev` URL. The website reaches it through its service binding, so the RPC endpoint has one public origin. Remove `workersDev: false` in `alchemy.run.ts` when the API needs its own URL or custom domain.
+The `KikuWorker` has no `workers.dev` URL. The website reaches it through its service binding, so Access guards the only public origin.
 
 ## Design notes
 
-- Read [Architecture](docs/architecture.md) for app, backend, and RPC boundaries.
+- Read [Architecture](docs/architecture.md) for the model, who may act, and the packages.
 - Read [Tooling](docs/tooling.md) for Vite+, Turbo, `tsrs`, and Oxfmt/Oxlint responsibilities.
 - Read [Guardrails](docs/guardrails.md) for the rules and the checks that enforce them.
-- Read [Adding a feature](docs/extending.md) for the path from contract to handler to UI.
-- Read [Recipes](docs/recipes.md) for a D1-backed store and a new binding.
 - Read [Production](docs/production.md) for headers, rate limits, error reporting, and launch checks.
 - Read [Deploy](docs/deploy.md) for the first deploy and the CI deploy.
 

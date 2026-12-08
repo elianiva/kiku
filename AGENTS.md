@@ -4,39 +4,38 @@ This repository is a pnpm monorepo for an Effect + Effect UI application deploye
 
 ## Package boundaries
 
-- `apps/web` is the Effect UI website and its website Worker. Its RPC client lives in `apps/web/src/platform/rpc.ts`.
-- `apps/backend` is the API Worker and owns server-side behavior. `src/handler.ts` composes the RPC surface, `src/platform` owns host adapters, and `src/worker.ts` is the runtime entry.
-- `packages/rpc` contains only the typed wire contract shared by the browser and API Worker.
-- Keep Alchemy resources and deployment composition in the root `alchemy.run.ts`. App-owned `src/worker.ts` files are plain Cloudflare Worker entry modules and must not import Alchemy or declare infrastructure.
-- Do not add a domain package or product domain until the product vocabulary and boundaries are agreed.
+Kiku is modeled with Alchemy Domain (https://alchemy.run/domain/). Follow the `alchemy-domain` conventions: one file per building block, named `<Name>.<kind>.ts`.
+
+- `packages/domain` is the `Kiku` model: aggregates, commands, events, views, projections, queries, middleware, and the `OwnerApi` and `ScrobblerApi`. It holds no host code.
+- `packages/server` hosts the model in the `KikuWorker` on Durable Objects. It owns the D1 library store, the ListenBrainz API, the cover search, the Access check, and the resources they bind (`src/Library/LibraryDatabase.ts`, `src/Site.ts`).
+- `packages/web` is the Effect UI page and the website Worker. It reaches the model only through `OwnerApi`, with `DomainEffectUI` in `src/platform/kiku.ts`.
+- The root `alchemy.run.ts` composes the stack. `packages/web/src/worker.ts` is a plain Worker entry and must not import Alchemy.
 
 ## Working agreements
 
-- Keep the browser from importing `apps/backend` or platform-specific modules.
-- Keep RPC schemas and errors in `packages/rpc`; keep handlers and internal models in `apps/backend`.
-- A context depends on the store interface it defines. Implement it in `apps/backend/src/platform`; compose it in `apps/backend/src/handler.ts`.
+- Keep the browser from importing `@kiku/server` or platform-specific modules.
+- Every write is a command on an aggregate. Check who may send it in `decide`, and who may read an owner-only view in `validate`.
+- The library lives in D1 behind the `LibraryStore` port. Change `MemoryLibraryStore` and `D1LibraryStore` together; `packages/server/test/D1LibraryStore.test.ts` compares them.
+- Keep the ListenBrainz wire shapes in `packages/server/src/ListenBrainz/ListenBrainzApi.ts`. Handlers call the model through `ScrobblerApi.clientInProcess` and map its answers.
 - Keep unstable Effect APIs inside the tsconfig allowlist for their file. See `docs/guardrails.md` before you widen one.
-- Use Effect UI Query (`effect/ui`) for retained remote data. Loading and revalidation decisions belong in Effect UI components. Every `effect/ui` module is unstable; `apps/web/tsconfig.json` allows it under `src/`.
-- Style the web app with Panda CSS: `css()` from `#styled-system/css`, with tokens in `apps/web/panda.config.ts`. Do not add global CSS rules to `src/styles.css`; it only declares Panda's layers.
+- Use Effect UI Query (`effect/ui`) for retained remote data. Loading and revalidation decisions belong in Effect UI components. Every `effect/ui` module is unstable; `packages/web/tsconfig.json` allows it under `src/`.
+- Style the web app with Panda CSS: `css()` from `#styled-system/css`, with tokens in `packages/web/panda.config.ts`. Do not add global CSS rules to `src/styles.css`; it only declares Panda's layers.
 - Add a workspace package only for a real reusable or independently owned boundary.
-- Keep Cloudflare services out of the starter unless a concrete feature needs them.
-- Sentry lives at the app edges: the browser platform module, the Worker entries, and the Effect layers in `handler.ts`. Contexts use `Effect.withSpan` and never import Sentry. `ApiError` stays out of the issue stream.
+- Sentry lives at the web edges: the browser platform module and the website Worker entry. The model and the `KikuWorker` never import Sentry.
 - The website Worker rate limit fails open when its binding is missing or throws.
 - Use only `tsrs` and `effect-tsgo` for diagnostics. `effect-tsgo` uses the pinned TypeScript 7 binary; `vp lint` runs its type-aware rules through the `tsrs` that Vite+ bundles. Never run `tsc` or `tsgo` directly, or `vp lint --type-check`; do not turn on `typeCheck` in `vite.config.ts`.
 - Effect diagnostics run in `pnpm typecheck`. `vp lint` stays on Vite+'s tsrs backend, so do not patch Oxlint.
-- Run `pnpm rename <name>` once, before the first feature, to replace the template's package scope and stack name.
 
 ## Commands
 
 - `pnpm dev` runs the default Alchemy stack.
 - `pnpm check` runs Vite+ formatting, lint, and configured checks.
 - `pnpm typecheck`, `pnpm test`, and `pnpm build` run through Turbo.
-- `pnpm rename <name>` replaces the template's package scope and stack name.
 - `.agents/setup` prepares a fresh orb: Node 26, pnpm 12, `.env`, and dependencies.
 - `.agents/resume` repairs the hooks and `.env` after an orb wakes. It does not install dependencies.
 - `pnpm deploy` changes Cloudflare infrastructure. Do not run it without explicit approval. A push to `main` deploys through CI once every check passes.
 
-See `docs/architecture.md` and `docs/tooling.md` before changing workspace boundaries or tool ownership. `docs/guardrails.md` lists the rules this repository enforces and the check behind each one. `docs/recipes.md` shows the D1 and binding path, `docs/deploy.md` covers deployment, and `docs/production.md` covers the launch baseline.
+See `docs/architecture.md` and `docs/tooling.md` before changing workspace boundaries or tool ownership. `docs/guardrails.md` lists the rules this repository enforces and the check behind each one. `docs/deploy.md` covers deployment, and `docs/production.md` covers the launch baseline.
 
 <!-- BEGIN:turborepo-agent-rules -->
 

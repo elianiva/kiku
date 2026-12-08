@@ -1,76 +1,68 @@
 # Architecture
 
-## Runtime boundaries
+Kiku is one person's listening history, modeled with [Alchemy Domain](https://alchemy.run/domain/). Scrobblers record listens and the playing track with the owner's tokens. The owner issues and revokes those tokens on a page behind Cloudflare Access.
 
-`apps/web` and `apps/backend` are separate deployable applications. The browser sends requests to the website origin. The website Worker forwards `/api/*` requests to the API Worker through an Alchemy-managed service binding. Alchemy deploys both Workers in one stack.
+## Packages
 
-```text
-Browser / Effect UI
-       │ same-origin /api/rpc
-       ▼
-Website Worker ── service binding ──► API Worker
-                                           │
-                                           ▼
-                                      Effect RPC
-                                           │
-                                           ▼
-                                      packages/rpc
-```
+| Package           | Owns                                                                                                                                             |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `packages/domain` | The `Kiku` model: aggregates, commands, events, views, projections, queries, middleware, and the two Apis. No host code.                         |
+| `packages/server` | The `KikuWorker` that hosts the model on Durable Objects, the D1 library store, the ListenBrainz API, the cover search, and the Access settings. |
+| `packages/web`    | The Effect UI page, its Panda styles, and the website Worker that serves it.                                                                     |
 
-The service binding is a deployment concern. Business handlers must not depend on Cloudflare types or bindings. The root `alchemy.run.ts` owns all resource declarations. Each app exposes a plain `src/worker.ts` runtime entry module; these modules do not import Alchemy or declare infrastructure.
-
-## Request routing
-
-`packages/rpc/src/paths.ts` owns `API_PREFIX` and `RPC_PATH`. `alchemy.run.ts` derives the website's `runWorkerFirst` rule from `API_PREFIX`, so the path that the contract declares and the path that the deployment routes cannot drift apart.
-
-The website Worker therefore receives only requests under that prefix, and forwards them to the API Worker through the service binding. Every other path is served from the static assets, including the client-side fallback for unmatched routes.
-
-The API Worker sets `workersDev: false`. The website origin is its only public surface, so a caller cannot skip the website Worker by addressing the API directly.
-
-## Backend composition
-
-`apps/backend/src/handler.ts` owns the RPC composition. `handlerFor` takes one
-handler layer per context and returns a web handler. The default input is the
-real set. A test passes a fake layer and never starts the Worker.
-
-A context defines the store interface it needs. `apps/backend/src/platform`
-implements it with D1, R2, a Durable Object, or another binding. `handler.ts`
-supplies the implementation. `apps/backend/src/worker.ts` stays a thin runtime
-entry that builds the handler from its bindings and exports `fetch`.
-
-`apps/backend/src/boundaries.test.ts` enforces three directions: contexts do not
-import host adapters, the browser does not import backend code, and the wire
-contract does not import either app.
-
-## Rate limits
-
-The website Worker applies a per-IP limit before it reaches the service binding. `RATE_LIMIT_API` is declared in `alchemy.run.ts` and bound to the `Website` env. The worker keys the bucket on `CF-Connecting-IP`, fails open when the binding is missing or throws, and answers a refused request with `429` and `Retry-After`. Change `namespaceId` to a value that is unique in your Cloudflare account.
-
-## Telemetry
-
-Sentry records errors, traces, and profiles. The browser starts it in `apps/web/src/platform/sentry.ts`; both Workers wrap their entries with `Sentry.withSentry`. The Workers need `AsyncLocalStorage`, which the compatibility date in `alchemy.run.ts` turns on. `apps/backend/src/handler.ts` provides the Effect error reporter, tracer, and logger, so a span from a context becomes a Sentry span. `ApiError` is a declared answer and stays out of the issue stream.
-
-Cloudflare Workers Observability keeps logs only, sampled at 0.1. Traces are off so a request is traced once. Set `VITE_SENTRY_DSN` and `VITE_SENTRY_RELEASE` to turn Sentry on; without a DSN the browser and both Workers run with the SDK off. `SENTRY_AUTH_TOKEN` uploads hidden source maps from the build.
-
-The browser sends trace headers to `/api/` only. The website Worker passes them through the service binding, so one trace covers the browser, both Workers, and the API handler.
-
-## Code ownership
-
-- `apps/web/src/app` owns the Effect UI application. Remote data belongs in Effect UI queries, which components declare and the runtime caches. `apps/web/src/platform` owns the RPC client and the browser Sentry setup.
-- `apps/backend/src/contexts` is the home for server-side bounded contexts as product vocabulary is discovered. Do not pre-invent product domains in the scaffold.
-- `apps/backend/src/platform` owns host adapters: D1 queries, Durable Objects, R2 reads, and the structural types they expose.
-- `apps/backend/src/handler.ts` owns RPC composition and the Sentry Effect layers. `apps/backend/src/worker.ts` is the runtime entry that wraps the handler with Sentry.
-- `packages/rpc` owns the public wire contract only: Effect RPC groups, request/response schemas, declared errors, and the API path prefix.
-
-## Dependency direction
+The root `alchemy.run.ts` composes the stack: the `KikuWorker`, the website, and the rate limit. The server declares its own resources next to the code that binds them: the D1 database in `src/Library/LibraryDatabase.ts` and the Access applications in `src/Site.ts`.
 
 ```text
-apps/web ─────────► packages/rpc
-apps/backend ─────► packages/rpc
+packages/web ──────► packages/domain ◄────── packages/server
+                                                   ▲
+alchemy.run.ts ────────────────────────────────────┘
 ```
 
-The web app must not import backend implementation modules. The RPC package must not import either app. A backend context must not import `apps/backend/src/platform`; it depends on its own store interface. Share the wire contract and the store interface, not internal models.
+The browser imports the model's Apis and value types from `@kiku/domain`, never from `@kiku/server`.
 
-## Cloudflare scope
+## Runtime
 
-The initial stack provisions only the website Worker and API Worker. Add D1, R2, Access, Durable Objects, or other Cloudflare services only when a product feature requires them. The example API returns a small static status response and does not imply a persistence choice. [Recipes](recipes.md) shows the D1 path end to end.
+```text
+Browser (Effect UI)            Scrobbler
+   │ /api/owner                   │ /api/listenbrainz/1
+   ▼                              ▼
+Website Worker ── service binding ──► KikuWorker
+                                        ├─ OwnerApi.fetch        (Access JWT checked)
+                                        ├─ ListenBrainz HttpApi  (token checked)
+                                        └─ cron: cover search
+                                              │
+                              Kiku model on Durable Objects
+                                              │ ListenLog, CoverLog projections
+                                              ▼
+                                         D1 library
+```
+
+The website Worker forwards every path under `/api` to the `KikuWorker` through a service binding, so the page and the Api share one origin. The `KikuWorker` sets `workersDev: false` and has no public URL.
+
+## The model
+
+Every write is a command on an aggregate, and its events are the record:
+
+- `ListeningDay`, keyed by UTC day, takes `RecordListens`. It drops a listen it already heard, so a retried submission or a repeated import records nothing new.
+- `Player` takes `ReportPlayingNow`. The `NowPlaying` view holds the track and when it stops showing.
+- `ScrobblerToken` takes `IssueToken` and `RevokeToken`. The browser makes the secret and sends only its SHA-256, so Kiku never holds a secret. `TokenAccess`, keyed by that hash, tells the ListenBrainz endpoints whether a token still works. `Tokens` lists the owner's tokens and when each was last used.
+- `ReleaseCover` takes `SetCover` from the owner's tools and `RecordCoverLookup` from Kiku's own cover search. The owner's cover always wins.
+
+The library itself, the listens and covers that the stats read, lives in D1. The `ListenLog` and `CoverLog` projections write it through the `LibraryStore` port, and the queries (`RecentListens`, `TopArtists`, `ListeningActivity`, and the rest) read it. The tables can be rebuilt from the events. Tests run the same port in memory with `MemoryLibraryStore`.
+
+## Who may act
+
+`CurrentActor` is the owner, a scrobbler with a token, or Kiku itself. Two middlewares provide it:
+
+- `OwnerSession` checks the `Cf-Access-Jwt-Assertion` header against the Access team's keys, the application's audience, and `OWNER_EMAIL`. A live read ends when the Access token expires. `alchemy dev` has no Access, so it sets `ACCESS_DEV_OWNER` and trusts every local caller.
+- `ScrobblerSession` is never served over the network. The ListenBrainz endpoints check the token themselves, then call `ScrobblerApi.clientInProcess` as that scrobbler. The cover search calls it as the system.
+
+Each command's `decide` and each view's `validate` decides what that actor may do. A scrobbler cannot issue a token, and the owner cannot record a listen.
+
+## ListenBrainz API
+
+`packages/server/src/ListenBrainz` serves the subset of the [ListenBrainz API](https://listenbrainz.readthedocs.io) that scrobblers and music sites use, with the same paths, field names, and error bodies. Each handler maps the wire shape to a command or query and back, so only the fields declared in `ListenBrainzApi.ts` leave the Worker. Reads are public, as they are on ListenBrainz. An Access application bypasses Access for this path.
+
+## Rate limits and telemetry
+
+The website Worker limits each IP to 60 API requests a minute and fails open when the limiter is missing or down. Sentry covers the browser and the website Worker when `VITE_SENTRY_DSN` is set. The `KikuWorker` keeps Cloudflare Workers Observability logs, sampled at 0.1. Alchemy Domain records a span for every command, event, and query, but nothing exports them yet; see [Observability](https://alchemy.run/domain/observability) to add an exporter.

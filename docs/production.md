@@ -7,17 +7,17 @@ review before real traffic.
 
 ## Observability
 
-Sentry is wired into the browser and both Workers:
+Sentry is wired into the browser and the website Worker:
 
-- `apps/web/src/platform/sentry.ts` starts the browser SDK, reports crashes and
-  slow Effect UI phases, and turns Effect spans into Sentry spans.
-- `apps/backend/src/handler.ts` provides the Effect error reporter, tracer, and
-  logger. It keeps `ApiError` out of the issue stream because a declared answer
-  is not a fault.
-- Both Worker entries wrap `fetch` with `Sentry.withSentry`.
-- `alchemy.run.ts` passes the DSN and release to the Workers, and runs the Rollup plugin that uploads API source maps.
-- `apps/web/vite.config.ts` uploads the browser source maps when
+- `packages/web/src/platform/sentry.ts` starts the browser SDK, reports crashes
+  and slow Effect UI phases, and turns Effect spans into Sentry spans.
+- The website Worker entry wraps `fetch` with `Sentry.withSentry`.
+- `alchemy.run.ts` passes the DSN and release to the website Worker.
+- `packages/web/vite.config.ts` uploads the browser source maps when
   `SENTRY_AUTH_TOKEN` is set.
+
+The `KikuWorker` does not load Sentry. Its failures reach Cloudflare Workers
+Observability logs.
 
 Set `VITE_SENTRY_DSN` and `VITE_SENTRY_RELEASE` in the deploy environment.
 `VITE_SENTRY_RELEASE` should be the commit. Add `SENTRY_AUTH_TOKEN`,
@@ -25,12 +25,12 @@ Set `VITE_SENTRY_DSN` and `VITE_SENTRY_RELEASE` in the deploy environment.
 the upload. Without a DSN the SDK stays off.
 
 Cloudflare Workers Observability keeps logs only, sampled at 0.1. Traces are off
-so a request is traced once. Sentry samples traces at 10%, follows the browser's
-choice through the service binding, and profiles 5% of sessions.
+so a request is traced once. Sentry samples browser traces at 10% and profiles 5%
+of sessions.
 
 ## Security headers and caching
 
-`apps/web/public/_headers` sets:
+`packages/web/public/_headers` sets:
 
 - HSTS, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`,
   `Permissions-Policy`, and a CSP.
@@ -44,26 +44,22 @@ Keep `frame-ancestors 'none'` unless you embed the app.
 ## Rate limits
 
 `alchemy.run.ts` declares `RATE_LIMIT_API` and binds it to the website Worker.
-`apps/web/src/worker.ts` keys the bucket on `CF-Connecting-IP` before the service
+`packages/web/src/worker.ts` keys the bucket on `CF-Connecting-IP` before the service
 binding. The default is 60 requests per 60 seconds.
 
 The limiter fails open. A missing binding (local dev) or a limiter outage allows
 the request. A refused request gets `429` with `Retry-After`. Change
 `namespaceId` to a value that is unique in your Cloudflare account, and raise the
 limit when the app makes more than a handful of API calls a minute.
-`apps/web/src/worker.test.ts` covers allowed, refused, and fail-open requests.
+`packages/web/src/worker.test.ts` covers allowed, refused, and fail-open requests.
 
 ## Error reporting
 
-`apps/web/src/entry.ts` calls `startSentry()` before the runtime starts, then
+`packages/web/src/entry.ts` calls `startSentry()` before the runtime starts, then
 provides `crashReporter` and `slowReporter` next to the mounted app. A failed
 component reaches Sentry with its component name and Message tag, and the root
 `fallback` paints a plain error page. A slow phase is sent as an
 `effect_ui.slow_ms` distribution.
-
-The API Worker reports Effect failures through `ErrorReporter` in
-`apps/backend/src/handler.ts`. Store and transport failures reach Sentry. An
-`ApiError` does not, because it is the declared answer to a bad request.
 
 Set the DSN in production to turn this on. Use the Sentry release to connect an
 error to the commit, and keep the source map upload token in the deploy
@@ -83,7 +79,7 @@ durations.
 
 The website has a `robots.txt` that allows indexing. Add a `sitemap.xml` only
 after you know the production domain, and list the domain in `robots.txt`.
-`apps/web/index.html` has a title, description, theme colour, and favicon. Add
+`packages/web/index.html` has a title, description, theme colour, and favicon. Add
 Open Graph tags, a social image, and JSON-LD when the site has a public name.
 
 If the app should install, add a `manifest.webmanifest` with icons, `id`,
@@ -111,10 +107,10 @@ test the migration on a staging stage first.
 - [ ] The `production` environment has the secrets it needs.
 - [ ] `VITE_SENTRY_DSN` and `VITE_SENTRY_RELEASE` are set, and source maps upload with `SENTRY_AUTH_TOKEN`.
 - [ ] The custom domain is attached only to `prod`.
-- [ ] The API Worker has no `workers.dev` URL.
+- [ ] The `KikuWorker` has no `workers.dev` URL.
 - [ ] `_headers` matches the assets and third-party hosts you actually use.
 - [ ] The rate-limit namespace is unique and the limit matches the app's traffic.
 - [ ] Cloudflare log sampling and the Sentry trace and profile rates match the expected traffic.
-- [ ] A failed request reaches Sentry, and a declared `ApiError` does not.
+- [ ] A browser error reaches Sentry.
 - [ ] A request over the limit gets `429` with `Retry-After`.
 - [ ] A rollback commit is known.

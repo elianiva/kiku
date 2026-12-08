@@ -1,0 +1,127 @@
+import { LibraryStore, MemoryLibraryStore } from '@kiku/domain/Library/LibraryStore'
+import type { Listen, Track } from '@kiku/domain/Library/Track'
+import { expect, it } from '@effect/vitest'
+import { RuntimeContext } from 'alchemy/RuntimeContext'
+import * as Effect from 'effect/Effect'
+import * as Layer from 'effect/Layer'
+import { libraryOn } from '../src/Library/D1LibraryStore.ts'
+import { sqliteQueryDatabase } from './sqliteD1.ts'
+
+const D1Store = Layer.suspend(() => Layer.succeed(LibraryStore, libraryOn(sqliteQueryDatabase())))
+const onD1 = <A, E>(effect: Effect.Effect<A, E, LibraryStore | RuntimeContext>) =>
+  effect.pipe(Effect.provide(Layer.merge(D1Store, RuntimeContext.phantom)))
+
+const track = (artistName: string, trackName: string, more: Partial<Track> = {}): Track => ({
+  artistName,
+  trackName,
+  releaseName: null,
+  recordingMbid: null,
+  releaseMbid: null,
+  artistMbids: [],
+  additionalInfo: {},
+  ...more,
+})
+
+const at = (listenedAt: number, value: Track, insertedAt = 1) => ({
+  listen: { listenedAt, track: value } satisfies Listen,
+  insertedAt,
+})
+
+it.effect('a listen written twice is stored once, so a projection can run again', () =>
+  onD1(
+    Effect.gen(function* () {
+      const store = yield* LibraryStore
+      const listen = at(100, track('Yorushika', 'Itte'))
+      yield* store.addListens([listen])
+      yield* store.addListens([listen, at(101, track('Yorushika', 'Itte'))])
+      expect(yield* store.summary).toEqual({ count: 2, latest: 101, oldest: 100 })
+    }),
+  ),
+)
+
+it.effect('one batch of 1000 listens stays inside the D1 parameter limit', () =>
+  onD1(
+    Effect.gen(function* () {
+      const store = yield* LibraryStore
+      yield* store.addListens(
+        Array.from({ length: 1000 }, (_, i) => at(i, track(`Artist ${i % 7}`, `Track ${i}`))),
+      )
+      expect((yield* store.summary).count).toBe(1000)
+    }),
+  ),
+)
+
+/** Every read the queries make, over the same library. */
+const everyRead = Effect.gen(function* () {
+  const store = yield* LibraryStore
+  const all = { from: 0, to: 200_000 }
+  const page = { count: 3, offset: 1 }
+  return {
+    newest: yield* store.listens({ count: 4 }),
+    before: yield* store.listens({ before: 14, count: 2 }),
+    after: yield* store.listens({ after: 11, count: 2 }),
+    summary: yield* store.summary,
+    artists: yield* store.topArtists(all, page),
+    releases: yield* store.topReleases(all, { count: 10, offset: 0 }),
+    recordings: yield* store.topRecordings({ from: 11, to: 16 }, page),
+    days: yield* store.dailyCounts(all),
+    missing: yield* store.releasesWithoutCover({ count: 10, offset: 0 }),
+    toLookUp: yield* store.releasesToLookUp(10, 500),
+  }
+})
+
+const library = Effect.gen(function* () {
+  const store = yield* LibraryStore
+  const mbid = '0e1c9f5a-5a3d-4b4b-9b7e-3c2d1a0f9e8d'
+  yield* store.addListens([
+    at(10, track('A', 'x', { releaseName: 'One', artistMbids: ['a-1'] })),
+    at(11, track('A', 'y', { releaseName: 'One' })),
+    at(12, track('B', 'x', { releaseName: 'Two', releaseMbid: mbid })),
+    at(13, track('C', 'z', { releaseName: 'Three' })),
+    at(14, track('C', 'z', { releaseName: 'Three' })),
+    at(15, track('D', 'w', { releaseName: 'Four' })),
+    at(86_400 + 16, track('E', 'v', { releaseName: 'Five' }), 2),
+    at(86_400 + 17, track('E', 'v')),
+  ])
+  yield* store.setCover({ artistName: 'C', releaseName: 'Three', url: 'https://me.test/c.png' })
+  yield* store.saveLookup({
+    artistName: 'C',
+    releaseName: 'Three',
+    url: 'https://store.test/c.png',
+    at: 1,
+  })
+  yield* store.saveLookup({
+    artistName: 'D',
+    releaseName: 'Four',
+    url: 'https://store.test/d.png',
+    at: 1,
+  })
+  // An old miss is due again; a recent one is not.
+  yield* store.saveLookup({ artistName: 'A', releaseName: 'One', url: null, at: 100 })
+  yield* store.saveLookup({ artistName: 'E', releaseName: 'Five', url: null, at: 900 })
+  return yield* everyRead
+})
+
+it.effect('D1 answers every read the way the stories assume', () =>
+  Effect.gen(function* () {
+    const fromD1 = yield* onD1(library)
+    const fromMemory = yield* library.pipe(
+      Effect.provide(Layer.merge(MemoryLibraryStore, RuntimeContext.phantom)),
+    )
+    expect(fromD1).toEqual(fromMemory)
+    // Spot checks, so both cannot agree on a wrong answer.
+    expect(fromD1.releases.items.map((r) => [r.releaseName, r.knownCover])).toEqual([
+      ['One', null],
+      ['Three', 'https://me.test/c.png'],
+      ['Five', null],
+      ['Four', 'https://store.test/d.png'],
+      ['Two', null],
+    ])
+    expect(fromD1.toLookUp).toEqual([{ artistName: 'A', releaseName: 'One' }])
+    expect(fromD1.after.map((l) => l.listenedAt)).toEqual([13, 12])
+    expect(fromD1.days).toEqual([
+      { day: 0, listenCount: 6 },
+      { day: 86_400, listenCount: 2 },
+    ])
+  }),
+)

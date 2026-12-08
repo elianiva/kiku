@@ -37,7 +37,9 @@ of sessions.
 - `Cache-Control: public, max-age=0, must-revalidate` for documents.
 - `Cache-Control: public, max-age=31536000, immutable` for `/assets/*`.
 
-Tune the CSP when you add a font, an image host, or a script. The default
+`img-src` allows any HTTPS host, because covers come from Deezer, the iTunes
+Store, the Cover Art Archive (which redirects to archive.org), and any URL the
+owner sets. Tune the CSP when you add a font or a script. The default
 `connect-src` already allows Sentry ingest; remove it when you remove Sentry.
 Keep `frame-ancestors 'none'` unless you embed the app.
 

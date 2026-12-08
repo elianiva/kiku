@@ -28,7 +28,8 @@ const App = Layer.suspend(() =>
   }),
 )
 
-Layer.mergeAll(App, ApiRpc.layer, tracerLayer, crashReporter, slowReporter).pipe(
+Layer.mergeAll(App, tracerLayer, crashReporter, slowReporter).pipe(
+  Layer.provide(ApiRpc.layer),
   Layer.launch,
   Effect.runFork,
 )

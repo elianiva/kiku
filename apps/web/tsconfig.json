@@ -8,11 +8,15 @@
         "overrides": [
           {
             "include": ["src/**/*.ts"],
-            "options": { "allowedUnstableApis": ["effect/ui"] }
+            "options": {
+              "allowedUnstableApis": ["effect/ui", "effect/reactivity"]
+            }
           },
           {
             "include": ["src/platform/**/*.ts"],
-            "options": { "allowedUnstableApis": ["effect/ui", "effect/rpc", "effect/http"] }
+            "options": {
+              "allowedUnstableApis": ["effect/ui", "effect/rpc", "effect/http", "effect/reactivity"]
+            }
           }
         ]
       }

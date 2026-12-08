@@ -1,12 +1,27 @@
 import { Story } from 'effect/ui/testing'
 import { expect, test } from 'vitest'
-import { Main, Message } from './main.ts'
+import { Main, Message, RevokeToken } from './main.ts'
 
-test('the starter app updates its model through a message', () => {
-  const story = Story.start(Main, {})
-  expect(story.model.ready).toBe(false)
+test('a created token shows once and clears the label', () => {
+  const story = Story.start(Main, {}).keepPending('owner').keepPending('tokens')
 
-  story.send(Message.ClickedContinue())
+  story.send(Message.UpdatedLabel({ label: 'Pano Scrobbler' }))
+  story.send(Message.SucceededCreateToken({ label: 'Pano Scrobbler', token: 'secret' }))
 
-  expect(story.model.ready).toBe(true)
+  expect(story.model).toEqual({
+    label: '',
+    created: { label: 'Pano Scrobbler', token: 'secret' },
+    error: null,
+  })
+})
+
+test('revoking a token hides the token shown after creation', () => {
+  const story = Story.start(Main, {}).keepPending('owner').keepPending('tokens')
+
+  story.send(Message.SucceededCreateToken({ label: 'Phone', token: 'secret' }))
+  story
+    .send(Message.ClickedRevoke({ id: 'token-id' }))
+    .expectHas(RevokeToken.make({ id: 'token-id' }))
+
+  expect(story.model.created).toBeNull()
 })

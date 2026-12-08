@@ -3,7 +3,7 @@ import { sentryRollupPlugin } from '@sentry/rollup-plugin'
 import * as Alchemy from 'alchemy'
 import * as Effect from 'effect/Effect'
 import * as Layer from 'effect/Layer'
-import { API_PREFIX } from '@kiku/rpc'
+import { API_PREFIX, LISTENBRAINZ_PATH } from '@kiku/rpc'
 
 // The Sentry SDK in the API and website Workers needs AsyncLocalStorage. Since
 // 2026-08-04, `nodejs_compat` is on by default, and workerd refuses the flag.
@@ -93,6 +93,40 @@ export default Alchemy.Stack(
       return yield* Effect.die(new Error('Set OWNER_NAME and OWNER_EMAIL before you deploy.'))
     }
 
+    // A deploy serves Kiku on its own hostname behind Cloudflare Access.
+    // KIKU_DOMAIN must be a zone, or a name in a zone, in the same account.
+    // ACCESS_TEAM_DOMAIN is https://<team>.cloudflareaccess.com.
+    const domain = process.env.KIKU_DOMAIN || undefined
+    const teamDomain = process.env.ACCESS_TEAM_DOMAIN || undefined
+    if (!dev && (domain === undefined || teamDomain === undefined)) {
+      return yield* Effect.die(
+        new Error('Set KIKU_DOMAIN and ACCESS_TEAM_DOMAIN before you deploy.'),
+      )
+    }
+
+    // Access in front of the whole hostname: only the owner signs in. Scrobblers
+    // cannot sign in to Access, so a more specific application bypasses it for
+    // the ListenBrainz API, which checks its own tokens. `LISTENBRAINZ_PATH`
+    // ends in `/1`; the bypass covers its parent. `alchemy dev` has no Access,
+    // so there the token page trusts every local caller.
+    const accessEnv = yield* Effect.gen(function* () {
+      if (dev || domain === undefined || teamDomain === undefined) {
+        return { ACCESS_DEV_OWNER: 'true' }
+      }
+      const ownerAccess = yield* Cloudflare.Access.Application('OwnerAccess', {
+        type: 'self_hosted',
+        domain,
+        sessionDuration: '720h',
+        policies: [{ decision: 'allow', include: [{ email: ownerEmail }] }],
+      })
+      yield* Cloudflare.Access.Application('ScrobblerBypass', {
+        type: 'self_hosted',
+        domain: `${domain}${LISTENBRAINZ_PATH.replace(/\/1$/, '')}`,
+        policies: [{ decision: 'bypass', include: ['everyone'] }],
+      })
+      return { ACCESS_TEAM_DOMAIN: teamDomain, ACCESS_AUD: ownerAccess.aud }
+    })
+
     // Listens and scrobbler tokens. Alchemy applies new migrations on deploy.
     const Database = Cloudflare.D1.Database('Database', {
       migrations: './apps/backend/migrations',
@@ -102,7 +136,13 @@ export default Alchemy.Stack(
       main: './apps/backend/src/worker.ts',
       // A stable local URL for the service binding. The website takes 5173.
       dev: { port: 1337 },
-      env: { DB: Database, OWNER_NAME: ownerName, OWNER_EMAIL: ownerEmail, ...sentryEnv },
+      env: {
+        DB: Database,
+        OWNER_NAME: ownerName,
+        OWNER_EMAIL: ownerEmail,
+        ...accessEnv,
+        ...sentryEnv,
+      },
       ...apiBuild,
       compatibility,
       observability,
@@ -119,6 +159,9 @@ export default Alchemy.Stack(
         notFoundHandling: 'single-page-application',
         runWorkerFirst: [`${API_PREFIX}/*`, '/assets/*'],
       },
+      // The hostname Access protects. Without workers.dev there is no second
+      // public URL that skips Access.
+      ...(domain !== undefined && { domain, workersDev: false }),
       compatibility,
       observability,
     })

@@ -1,6 +1,7 @@
 import * as Sentry from '@sentry/cloudflare'
-import { Schema } from 'effect'
+import { Layer, Schema } from 'effect'
 import { handlerFor } from './handler.ts'
+import { AccessOwnerDev, AccessOwnerLive, accessKeys } from './platform/access.ts'
 
 /**
  * The bindings the stack gives the API Worker. Sentry is optional: without a DSN
@@ -10,6 +11,11 @@ export type Env = Readonly<{
   DB: D1Database
   OWNER_NAME: string
   OWNER_EMAIL: string
+  /** Set together by a deployed stack. */
+  ACCESS_TEAM_DOMAIN?: string
+  ACCESS_AUD?: string
+  /** `true` only under `alchemy dev`, where Cloudflare Access is absent. */
+  ACCESS_DEV_OWNER?: string
   SENTRY_DSN?: string
   SENTRY_RELEASE?: string
 }>
@@ -19,6 +25,22 @@ const OwnerConfig = Schema.Struct({
   OWNER_NAME: Schema.NonEmptyString,
   OWNER_EMAIL: Schema.NonEmptyString,
 })
+
+const AccessConfig = Schema.Struct({
+  ACCESS_TEAM_DOMAIN: Schema.String.check(Schema.isStartingWith('https://')),
+  ACCESS_AUD: Schema.NonEmptyString,
+})
+
+/** Without Access settings every token procedure is refused, except under `alchemy dev`. */
+const accessFor = (env: Env, ownerEmail: string) => {
+  if (env.ACCESS_DEV_OWNER === 'true') return AccessOwnerDev
+  const config = Schema.decodeUnknownSync(AccessConfig)(env)
+  return AccessOwnerLive({
+    teamDomain: config.ACCESS_TEAM_DOMAIN,
+    aud: config.ACCESS_AUD,
+    ownerEmail,
+  }).pipe(Layer.provide(accessKeys(config.ACCESS_TEAM_DOMAIN)))
+}
 
 let built: Readonly<{ env: Env; handler: ReturnType<typeof handlerFor> }> | undefined
 
@@ -31,6 +53,7 @@ const handlerOf = (env: Env) => {
       handler: handlerFor({
         db: env.DB,
         owner: { userName: config.OWNER_NAME, email: config.OWNER_EMAIL },
+        access: accessFor(env, config.OWNER_EMAIL),
       }),
     }
   }

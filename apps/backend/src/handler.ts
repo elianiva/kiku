@@ -6,10 +6,11 @@ import { HttpServer } from 'effect/http'
 import * as HttpRouter from 'effect/http/HttpRouter'
 import * as Layer from 'effect/Layer'
 import { RpcSerialization, RpcServer } from 'effect/rpc'
-import { Api, ApiError, RPC_PATH } from '@kiku/rpc'
+import { AccessOwner, Api, ApiError, RPC_PATH } from '@kiku/rpc'
 import { Library } from './contexts/listens/library.ts'
 import { Owner } from './contexts/owner/owner.ts'
 import { SystemHandlers } from './contexts/system/handlers.ts'
+import { TokensHandlers } from './contexts/tokens/handlers.ts'
 import { ListenBrainzRoutes } from './listenbrainz-http.ts'
 import { D1ListenStore } from './platform/d1-listen-store.ts'
 import { D1TokenStore } from './platform/d1-token-store.ts'
@@ -42,12 +43,15 @@ const SentryLive = Layer.mergeAll(SentryErrors, layerTracer, layerLogger)
 
 /**
  * What the API Worker needs from its host. Stores and host adapters are chosen
- * here, never imported by a context. A test passes a SQLite-backed `db` and
- * may replace a context's handler layer without starting the Worker.
+ * here, never imported by a context. A test passes a SQLite-backed `db`, an
+ * `access` layer with its own keys, and may replace a context's handler layer
+ * without starting the Worker.
  */
 export type HandlerInput = Readonly<{
   db: D1Database
   owner: Owner['Service']
+  /** Guards the token procedures. See `platform/access.ts`. */
+  access: Layer.Layer<AccessOwner>
   system?: typeof SystemHandlers
 }>
 
@@ -57,7 +61,7 @@ export const handlerFor = (input: HandlerInput) => {
     Layer.orDie,
   )
   const rpc = RpcServer.layerHttp({ group: Api, path: RPC_PATH, protocol: 'http' }).pipe(
-    Layer.provide(input.system ?? SystemHandlers),
+    Layer.provide(Layer.mergeAll(input.system ?? SystemHandlers, TokensHandlers, input.access)),
     Layer.provideMerge(RpcSerialization.layerJson),
   )
   return HttpRouter.toWebHandler(

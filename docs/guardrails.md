@@ -33,7 +33,9 @@ composition root, Worker entry, and Worker test:
 ```
 
 The backend also allows `effect/sql` and `@effect/sql-d1` in `src/platform`,
-where the D1 stores live, and `effect/http-api` in `src/listenbrainz-http.ts`,
+where the D1 stores and the Cloudflare Access check live. They use
+`effect/crypto`, `effect/http`, `effect/jose`, and `effect/rpc` too. The
+composition root also allows `effect/http-api` in `src/listenbrainz-http.ts`,
 which serves the ListenBrainz endpoints.
 
 `apps/web` allows `effect/ui` in all of `src/`, because every `effect/ui` module

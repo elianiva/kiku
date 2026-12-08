@@ -5,6 +5,7 @@ import { LISTENBRAINZ_PATH } from '@kiku/rpc'
 import { TokenStore } from './contexts/tokens/store.ts'
 import { handlerFor } from './handler.ts'
 import { D1TokenStore } from './platform/d1-token-store.ts'
+import { AccessOwnerDev } from './platform/access.ts'
 import { sqliteD1 } from './platform/sqlite-d1.ts'
 
 /**
@@ -18,7 +19,11 @@ let token: string
 
 beforeEach(async () => {
   const db = sqliteD1()
-  handler = handlerFor({ db, owner: { userName: 'elianiva', email: 'owner@example.com' } })
+  handler = handlerFor({
+    db,
+    owner: { userName: 'elianiva', email: 'owner@example.com' },
+    access: AccessOwnerDev,
+  })
   token = await Effect.runPromise(
     Effect.gen(function* () {
       const tokens = yield* TokenStore

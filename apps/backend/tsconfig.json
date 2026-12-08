@@ -20,14 +20,23 @@
                 "effect/http",
                 "effect/ErrorReporter",
                 "effect/http-api",
-                "@effect/sql-d1"
+                "@effect/sql-d1",
+                "effect/jose",
+                "effect/crypto"
               ]
             }
           },
           {
             "include": ["src/platform/**/*.ts"],
             "options": {
-              "allowedUnstableApis": ["effect/sql", "@effect/sql-d1"]
+              "allowedUnstableApis": [
+                "effect/sql",
+                "@effect/sql-d1",
+                "effect/crypto",
+                "effect/http",
+                "effect/jose",
+                "effect/rpc"
+              ]
             }
           }
         ]

@@ -14,7 +14,8 @@
     "typecheck": "effect-tsgo tsrs --noEmit -p tsconfig.json && turbo run typecheck",
     "test": "turbo run test",
     "rename": "node scripts/rename.mjs",
-    "deploy": "alchemy deploy --stage prod"
+    "deploy": "alchemy deploy --stage prod",
+    "seed": "node scripts/seed-listens.mjs"
   },
   "devDependencies": {
     "@alchemy.run/cloudflare": "2.0.0-beta.88",

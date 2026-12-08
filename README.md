@@ -43,6 +43,9 @@ pnpm dev
 
 The Alchemy stack creates the website and API Workers.
 
+`pnpm seed` fills the running local stack with about two years of fake listens,
+so the stats have something to show.
+
 ## Environment
 
 Copy `.env.example` to `.env`. Sentry is optional: without a DSN the browser and

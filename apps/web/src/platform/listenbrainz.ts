@@ -1,15 +1,20 @@
-import { Context, Effect, Layer } from 'effect'
+import { Context, Effect, Layer, type Schema } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientResponse } from 'effect/http'
-import { ApiError, LISTENBRAINZ_PATH, ListenBrainz } from '@kiku/rpc'
+import { ApiError, LISTENBRAINZ_PATH } from '@kiku/rpc'
 
 /**
- * Reads the owner's listens through the same public ListenBrainz endpoint a
- * scrobbler or the music site uses, so the page shows what clients see.
+ * Reads the owner's listens and stats through the same public ListenBrainz
+ * endpoints a scrobbler or the music site uses, so the page shows what
+ * clients see.
  */
 export class ListenBrainzClient extends Context.Service<
   ListenBrainzClient,
   Readonly<{
-    listens: (userName: string, count: number) => Effect.Effect<ListenBrainz.Listens, ApiError>
+    get: <S extends Schema.Top & { readonly DecodingServices: never }>(
+      path: string,
+      schema: S,
+      params?: Readonly<Record<string, string | number>>,
+    ) => Effect.Effect<S['Type'], ApiError>
   }>
 >()('kiku/web/ListenBrainzClient') {
   static readonly layer = Layer.effect(
@@ -17,16 +22,12 @@ export class ListenBrainzClient extends Context.Service<
     Effect.gen(function* () {
       const client = yield* HttpClient.HttpClient
       return ListenBrainzClient.of({
-        listens: (userName, count) =>
-          client
-            .get(`${LISTENBRAINZ_PATH}/user/${encodeURIComponent(userName)}/listens`, {
-              urlParams: { count },
-            })
-            .pipe(
-              Effect.flatMap(HttpClientResponse.filterStatusOk),
-              Effect.flatMap(HttpClientResponse.schemaBodyJson(ListenBrainz.Listens)),
-              Effect.mapError((error) => new ApiError({ message: error.message })),
-            ),
+        get: (path, schema, params = {}) =>
+          client.get(`${LISTENBRAINZ_PATH}${path}`, { urlParams: params }).pipe(
+            Effect.flatMap(HttpClientResponse.filterStatusOk),
+            Effect.flatMap(HttpClientResponse.schemaBodyJson(schema)),
+            Effect.mapError((error) => new ApiError({ message: error.message })),
+          ),
       })
     }),
   ).pipe(Layer.provide(FetchHttpClient.layer))

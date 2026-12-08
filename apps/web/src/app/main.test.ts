@@ -9,6 +9,7 @@ test('a created token shows once and clears the label', () => {
   story.send(Message.SucceededCreateToken({ label: 'Pano Scrobbler', token: 'secret' }))
 
   expect(story.model).toEqual({
+    range: 'month',
     label: '',
     created: { label: 'Pano Scrobbler', token: 'secret' },
     error: null,

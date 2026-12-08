@@ -15,12 +15,27 @@ export type Track = Readonly<{
 /** Times are Unix seconds. */
 export type NewListen = Readonly<{ listenedAt: number; track: Track }>
 
+/** The URL the owner set for the listen's release, if any. */
+type WithCover = Readonly<{ customCover: string | null }>
+
 export type Listen = NewListen &
+  WithCover &
   Readonly<{
     insertedAt: number
     /** Stable ID for the artist, track, and release text, like ListenBrainz's MessyBrainz ID. */
     recordingMsid: string
   }>
+
+export type Playing = WithCover & Readonly<{ track: Track }>
+
+/** The owner's cover for one release. `url: null` removes it. */
+export type Cover = Readonly<{ artistName: string; releaseName: string; url: string | null }>
+
+export type ReleaseListens = Readonly<{
+  artistName: string
+  releaseName: string
+  listenCount: number
+}>
 
 /** `after` and `before` are exclusive. Results are newest first. */
 export type ListenQuery = Readonly<{ after?: number; before?: number; count: number }>
@@ -40,9 +55,11 @@ export type ArtistCount = Readonly<{
 }>
 
 export type ReleaseCount = ArtistCount &
+  WithCover &
   Readonly<{ releaseName: string; releaseMbid: string | null }>
 
 export type RecordingCount = ArtistCount &
+  WithCover &
   Readonly<{
     trackName: string
     recordingMbid: string | null
@@ -72,11 +89,15 @@ export class ListenStore extends Context.Service<
     summary: Effect.Effect<ListenSummary>
     setPlayingNow: (track: Track, expiresAt: number) => Effect.Effect<void>
     /** The track playing at `now`, unless it expired. */
-    playingNow: (now: number) => Effect.Effect<Option.Option<Track>>
+    playingNow: (now: number) => Effect.Effect<Option.Option<Playing>>
     topArtists: (window: Window, page: Page) => Effect.Effect<Ranked<ArtistCount>>
     topReleases: (window: Window, page: Page) => Effect.Effect<Ranked<ReleaseCount>>
     topRecordings: (window: Window, page: Page) => Effect.Effect<Ranked<RecordingCount>>
     /** Days without listens are left out. Oldest first. */
     dailyCounts: (window: Window) => Effect.Effect<ReadonlyArray<DayCount>>
+    /** Applies the updates in order, so a later update for a release wins. */
+    setCovers: (covers: ReadonlyArray<Cover>) => Effect.Effect<void>
+    /** Releases with neither a release MBID nor a cover, most played first. */
+    releasesWithoutCover: (page: Page) => Effect.Effect<Ranked<ReleaseListens>>
   }>
 >()('kiku/backend/ListenStore') {}

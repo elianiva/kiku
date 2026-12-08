@@ -15,6 +15,28 @@ It serves these ListenBrainz endpoints under `/api/listenbrainz/1`:
 Feedback, playlists, recommendations, MusicBrainz mapping, and deleting
 listens are left out.
 
+## Covers
+
+Listens, playing-now tracks, and release and recording stats carry a
+`cover_url` field, which ListenBrainz does not have. It is your own cover for
+the release if you set one. Otherwise, it is the Cover Art Archive's front
+image for the listen's `release_mbid`. Without either, it is `null`.
+
+Your own tools set covers through two more endpoints. They use the same base
+URL and the same token as a scrobbler:
+
+- `GET /kiku/covers/missing`, with `count` and `offset`, lists the releases
+  with neither a release MBID nor a cover, most played first.
+- `POST /kiku/covers` sets covers in bulk. Kiku matches a cover to listens by
+  the exact artist and release text. A `null` URL removes a cover. Kiku accepts
+  any absolute URL, with any scheme.
+
+```sh
+curl -X POST "$KIKU/api/listenbrainz/1/kiku/covers" \
+  -H "Authorization: Token $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"covers":[{"artist_name":"*LUNA","release_name":"Rapture","cover_url":"https://example.com/rapture.jpg"}]}'
+```
+
 ## Connect a scrobbler
 
 1. Open the site and sign in with Cloudflare Access.

@@ -189,6 +189,7 @@ test('top releases skip listens without a release, and recordings group by artis
       {
         releaseName: 'Album',
         releaseMbid: 'rel-a',
+        customCover: null,
         artistName: 'A',
         artistMbids: [],
         listenCount: 2,
@@ -216,7 +217,7 @@ test('playing now replaces the previous track and expires', async () => {
     }),
   )
 
-  expect(Option.map(result.before, (t) => t.trackName)).toEqual(Option.some('Second'))
+  expect(Option.map(result.before, (p) => p.track.trackName)).toEqual(Option.some('Second'))
   expect(result.after).toEqual(Option.none())
 })
 

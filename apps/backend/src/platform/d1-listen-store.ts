@@ -2,6 +2,7 @@ import { Effect, Layer, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   ListenStore,
+  type Cover,
   type Listen,
   type NewListen,
   type Page,
@@ -26,6 +27,7 @@ const ListenRow = Schema.Struct({
   release_mbid: Nullable,
   artist_mbids: Mbids,
   additional_info: Info,
+  custom_cover: Nullable,
 })
 
 const ArtistRow = Schema.Struct({
@@ -38,6 +40,7 @@ const ReleaseRow = Schema.Struct({
   ...ArtistRow.fields,
   release_name: Schema.String,
   release_mbid: Nullable,
+  custom_cover: Nullable,
 })
 
 const RecordingRow = Schema.Struct({
@@ -46,6 +49,13 @@ const RecordingRow = Schema.Struct({
   recording_mbid: Nullable,
   release_name: Nullable,
   release_mbid: Nullable,
+  custom_cover: Nullable,
+})
+
+const MissingRow = Schema.Struct({
+  artist_name: Schema.String,
+  release_name: Schema.String,
+  listen_count: Schema.Int,
 })
 
 const Total = Schema.Struct({ total: Schema.Int })
@@ -67,7 +77,7 @@ const TrackJson = Schema.fromJsonString(
     additionalInfo: Schema.Record(Schema.String, Schema.Unknown),
   }),
 )
-const PlayingRow = Schema.Struct({ track_metadata: TrackJson })
+const PlayingRow = Schema.Struct({ track_metadata: TrackJson, custom_cover: Nullable })
 
 const rows = <S extends Schema.Top & { readonly DecodingServices: never }>(schema: S) =>
   Schema.decodeUnknownEffect(Schema.Array(schema))
@@ -76,6 +86,7 @@ const toListen = (row: typeof ListenRow.Type): Listen => ({
   listenedAt: row.listened_at,
   insertedAt: row.inserted_at,
   recordingMsid: row.recording_msid,
+  customCover: row.custom_cover,
   track: {
     artistName: row.artist_name,
     trackName: row.track_name,
@@ -154,9 +165,17 @@ export const D1ListenStore = Layer.effect(
       `
     }, Effect.orDie)
 
+    /** The owner's cover for the release of the row in `table`. */
+    const coverOf = (table: string) => sql`(
+      SELECT url FROM covers
+      WHERE covers.artist_name = ${sql(table)}.artist_name
+        AND covers.release_name = ${sql(table)}.release_name
+    )`
+
     const columns = sql`
       listened_at, inserted_at, artist_name, track_name, release_name, recording_msid,
-      recording_mbid, release_mbid, artist_mbids, additional_info
+      recording_mbid, release_mbid, artist_mbids, additional_info,
+      ${coverOf('listens')} AS custom_cover
     `
     const list = Effect.fn('ListenStore.list')(function* (query: {
       readonly after?: number
@@ -205,9 +224,17 @@ export const D1ListenStore = Layer.effect(
 
     const playingNow = Effect.fn('ListenStore.playingNow')(function* (now: number) {
       const result = yield* sql`
-        SELECT track_metadata FROM playing_now WHERE id = 1 AND expires_at > ${now}
+        SELECT track_metadata, (
+          SELECT url FROM covers
+          WHERE artist_name = track_metadata ->> 'artistName'
+            AND release_name = track_metadata ->> 'releaseName'
+        ) AS custom_cover
+        FROM playing_now WHERE id = 1 AND expires_at > ${now}
       `.pipe(Effect.flatMap(rows(PlayingRow)))
-      return Option.map(Option.fromNullishOr(result[0]), (row): Track => row.track_metadata)
+      return Option.map(Option.fromNullishOr(result[0]), (row) => ({
+        track: row.track_metadata,
+        customCover: row.custom_cover,
+      }))
     }, Effect.orDie)
 
     const between = (window: Window) => sql`listened_at BETWEEN ${window.from} AND ${window.to}`
@@ -246,7 +273,8 @@ export const D1ListenStore = Layer.effect(
       const where = sql`WHERE ${between(window)} AND release_name IS NOT NULL AND release_name <> ''`
       const items = yield* sql`
         SELECT release_name, MAX(release_mbid) AS release_mbid, artist_name,
-          ${knownMbids} AS artist_mbids, COUNT(*) AS listen_count
+          ${knownMbids} AS artist_mbids, COUNT(*) AS listen_count,
+          ${coverOf('listens')} AS custom_cover
         FROM listens ${where}
         GROUP BY release_name, artist_name
         ORDER BY listen_count DESC, release_name, artist_name
@@ -261,6 +289,7 @@ export const D1ListenStore = Layer.effect(
         items: items.map((row) => ({
           releaseName: row.release_name,
           releaseMbid: row.release_mbid,
+          customCover: row.custom_cover,
           artistName: row.artist_name,
           artistMbids: row.artist_mbids ?? [],
           listenCount: row.listen_count,
@@ -272,14 +301,18 @@ export const D1ListenStore = Layer.effect(
       window: Window,
       page: Page,
     ) {
+      const order = sql`ORDER BY listen_count DESC, track_name, artist_name`
       const items = yield* sql`
-        SELECT track_name, MAX(recording_mbid) AS recording_mbid, MAX(release_name) AS release_name,
-          MAX(release_mbid) AS release_mbid, artist_name, ${knownMbids} AS artist_mbids,
-          COUNT(*) AS listen_count
-        FROM listens WHERE ${between(window)}
-        GROUP BY track_name, artist_name
-        ORDER BY listen_count DESC, track_name, artist_name
-        LIMIT ${page.count} OFFSET ${page.offset}
+        SELECT ranked.*, ${coverOf('ranked')} AS custom_cover FROM (
+          SELECT track_name, MAX(recording_mbid) AS recording_mbid,
+            MAX(release_name) AS release_name, MAX(release_mbid) AS release_mbid, artist_name,
+            ${knownMbids} AS artist_mbids, COUNT(*) AS listen_count
+          FROM listens WHERE ${between(window)}
+          GROUP BY track_name, artist_name
+          ${order}
+          LIMIT ${page.count} OFFSET ${page.offset}
+        ) AS ranked
+        ${order}
       `.pipe(Effect.flatMap(rows(RecordingRow)))
       return {
         total: yield* total(sql`
@@ -292,6 +325,7 @@ export const D1ListenStore = Layer.effect(
           recordingMbid: row.recording_mbid,
           releaseName: row.release_name,
           releaseMbid: row.release_mbid,
+          customCover: row.custom_cover,
           artistName: row.artist_name,
           artistMbids: row.artist_mbids ?? [],
           listenCount: row.listen_count,
@@ -308,7 +342,60 @@ export const D1ListenStore = Layer.effect(
       return result.map((row) => ({ day: row.day, listenCount: row.listen_count }))
     }, Effect.orDie)
 
+    const setCovers = Effect.fn('ListenStore.setCovers')(function* (covers: ReadonlyArray<Cover>) {
+      // Only the last update for a release counts.
+      const last = new Map(
+        covers.map((cover) => [`${cover.artistName}\u0000${cover.releaseName}`, cover]),
+      )
+      const encoded = JSON.stringify(
+        [...last.values()].map((cover) => ({
+          artist_name: cover.artistName,
+          release_name: cover.releaseName,
+          url: cover.url,
+        })),
+      )
+      yield* sql`
+        DELETE FROM covers WHERE (artist_name, release_name) IN (
+          SELECT value ->> 'artist_name', value ->> 'release_name'
+          FROM json_each(${encoded}) WHERE value ->> 'url' IS NULL
+        )
+      `
+      yield* sql`
+        INSERT INTO covers (artist_name, release_name, url)
+        SELECT value ->> 'artist_name', value ->> 'release_name', value ->> 'url'
+        FROM json_each(${encoded}) WHERE value ->> 'url' IS NOT NULL
+        ON CONFLICT (artist_name, release_name) DO UPDATE SET url = excluded.url
+      `
+    }, Effect.orDie)
+
+    const withoutCover = sql`
+      SELECT artist_name, release_name, COUNT(*) AS listen_count
+      FROM listens
+      WHERE release_name IS NOT NULL AND release_name <> ''
+      GROUP BY release_name, artist_name
+      HAVING MAX(release_mbid) IS NULL AND ${coverOf('listens')} IS NULL
+    `
+    const releasesWithoutCover = Effect.fn('ListenStore.releasesWithoutCover')(function* (
+      page: Page,
+    ) {
+      const items = yield* sql`
+        ${withoutCover}
+        ORDER BY listen_count DESC, release_name, artist_name
+        LIMIT ${page.count} OFFSET ${page.offset}
+      `.pipe(Effect.flatMap(rows(MissingRow)))
+      return {
+        total: yield* total(sql`SELECT COUNT(*) AS total FROM (${withoutCover})`),
+        items: items.map((row) => ({
+          artistName: row.artist_name,
+          releaseName: row.release_name,
+          listenCount: row.listen_count,
+        })),
+      }
+    }, Effect.orDie)
+
     return ListenStore.of({
+      setCovers,
+      releasesWithoutCover,
       dailyCounts,
       add,
       list,

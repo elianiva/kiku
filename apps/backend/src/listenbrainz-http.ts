@@ -68,7 +68,20 @@ export const ListenBrainzHandlers = HttpApiBuilder.group(
   }),
 ).pipe(Layer.provide(TokenAuth))
 
+/** Kiku's cover endpoints. The group's middleware already checked the token. */
+export const KikuCoversHandlers = HttpApiBuilder.group(
+  ListenBrainz.ListenBrainzApi,
+  'kiku',
+  Effect.fn(function* (handlers) {
+    const library = yield* Library
+    return handlers.handleAll({
+      setCovers: ({ payload }) => library.setCovers(payload.covers),
+      missingCovers: ({ query }) => library.missingCovers(query),
+    })
+  }),
+).pipe(Layer.provide(TokenAuth))
+
 /** The routes, ready to merge into the API Worker's router. */
 export const ListenBrainzRoutes = HttpApiBuilder.layer(ListenBrainz.ListenBrainzApi).pipe(
-  Layer.provide(ListenBrainzHandlers),
+  Layer.provide(Layer.mergeAll(ListenBrainzHandlers, KikuCoversHandlers)),
 )

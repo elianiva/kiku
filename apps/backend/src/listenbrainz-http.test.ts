@@ -174,6 +174,7 @@ test('an import feeds the stats endpoints, and other user names are unknown', as
       artist_name: 'A',
       artist_mbids: [],
       listen_count: 2,
+      cover_url: null,
     },
     {
       release_name: 'Release',
@@ -181,6 +182,7 @@ test('an import feeds the stats endpoints, and other user names are unknown', as
       artist_name: 'B',
       artist_mbids: [],
       listen_count: 1,
+      cover_url: null,
     },
   ])
   expect(await call('/user/someone-else/listens')).toEqual({
@@ -216,4 +218,76 @@ test('listening activity sums the listens in each bucket', async () => {
   expect([count('2024-04'), count('2025-06'), count('2025-12'), count('2026-01')]).toEqual([
     0, 1, 1, 0,
   ])
+})
+
+test("the owner's cover wins, a release MBID falls back to the Cover Art Archive", async () => {
+  const mbid = '0E1C9F5A-5A3D-4B4B-9B7E-3C2D1A0F9E8D'
+  const onRelease = (at: number, artist: string, release: string, releaseMbid?: string) => ({
+    listened_at: at,
+    track_metadata: {
+      artist_name: artist,
+      track_name: `${artist} ${at}`,
+      release_name: release,
+      additional_info: releaseMbid === undefined ? {} : { release_mbid: releaseMbid },
+    },
+  })
+  await submit({
+    listen_type: 'import',
+    payload: [
+      onRelease(10, 'A', 'Tagged', mbid),
+      onRelease(11, 'A', 'Tagged', mbid),
+      onRelease(12, 'B', 'Untagged'),
+      onRelease(13, 'C', 'Mine'),
+      onRelease(14, 'C', 'Mine'),
+    ],
+  })
+  const covers = (body: unknown, auth = `Token ${token}`) =>
+    call('/kiku/covers', {
+      method: 'POST',
+      headers: { Authorization: auth, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  const missing = () =>
+    call('/kiku/covers/missing', { headers: { Authorization: `Token ${token}` } })
+
+  expect((await missing()).body.payload).toEqual({
+    count: 2,
+    offset: 0,
+    total: 2,
+    releases: [
+      { artist_name: 'C', release_name: 'Mine', listen_count: 2 },
+      { artist_name: 'B', release_name: 'Untagged', listen_count: 1 },
+    ],
+  })
+
+  // Any absolute URL is accepted, so the owner's tools may use their own scheme.
+  // The later update for B/Untagged removes the earlier one.
+  expect(
+    await covers({
+      covers: [
+        { artist_name: 'C', release_name: 'Mine', cover_url: 'covers://mine.png' },
+        { artist_name: 'B', release_name: 'Untagged', cover_url: 'https://img.test/b.png' },
+        { artist_name: 'B', release_name: 'Untagged', cover_url: null },
+      ],
+    }),
+  ).toEqual({ status: 200, body: { status: 'ok' } })
+
+  const releases = (await call('/stats/user/elianiva/releases')).body.payload.releases
+  expect(
+    releases.map((r: { release_name: string; cover_url: string | null }) => r.cover_url),
+  ).toEqual([
+    'covers://mine.png',
+    `https://coverartarchive.org/release/${mbid.toLowerCase()}/front-250`,
+    null,
+  ])
+  const listens = (await call('/user/elianiva/listens?count=1')).body.payload.listens
+  expect(listens[0].track_metadata.cover_url).toBe('covers://mine.png')
+  expect((await missing()).body.payload.releases).toEqual([
+    { artist_name: 'B', release_name: 'Untagged', listen_count: 1 },
+  ])
+
+  expect(
+    await covers({ covers: [{ artist_name: 'C', release_name: 'Mine', cover_url: 'mine.png' }] }),
+  ).toMatchObject({ status: 400 })
+  expect(await covers({ covers: [] }, 'Token wrong')).toMatchObject({ status: 401 })
 })

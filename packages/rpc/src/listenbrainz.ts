@@ -59,11 +59,18 @@ export const TokenValidation = Schema.Struct({
   user_name: Schema.optionalKey(Schema.String),
 })
 
+/**
+ * A Kiku extension to ListenBrainz responses: the owner's own cover for the
+ * release, else the Cover Art Archive front image for its release MBID.
+ */
+const coverUrl = Schema.NullOr(Schema.String)
+
 export const StoredTrackMetadata = Schema.Struct({
   artist_name: Schema.String,
   track_name: Schema.String,
   release_name: Schema.NullOr(Schema.String),
   additional_info: AdditionalInfo,
+  cover_url: coverUrl,
 })
 
 export const Listen = Schema.Struct({
@@ -146,6 +153,7 @@ export const ReleaseStat = Schema.Struct({
   artist_name: Schema.String,
   artist_mbids: Schema.Array(Schema.String),
   listen_count: Schema.Int,
+  cover_url: coverUrl,
 })
 
 export const RecordingStat = Schema.Struct({
@@ -156,6 +164,7 @@ export const RecordingStat = Schema.Struct({
   artist_name: Schema.String,
   artist_mbids: Schema.Array(Schema.String),
   listen_count: Schema.Int,
+  cover_url: coverUrl,
 })
 
 export const ArtistStats = Schema.Struct({
@@ -280,4 +289,62 @@ export class ListenBrainzCore extends HttpApiGroup.make('core', { topLevel: true
   )
   .prefix(LISTENBRAINZ_PATH) {}
 
-export class ListenBrainzApi extends HttpApi.make('listenbrainz').add(ListenBrainzCore) {}
+/** A cover URL must be absolute. Kiku does not check its scheme. */
+export const CoverUrl = Schema.String.check(
+  Schema.makeFilter((url: string) => URL.canParse(url) || 'Expected an absolute URL'),
+)
+
+/** Sets the owner's cover for one release. `null` removes it. */
+export const CoverUpdate = Schema.Struct({
+  artist_name: Schema.NonEmptyString,
+  release_name: Schema.NonEmptyString,
+  cover_url: Schema.NullOr(CoverUrl),
+})
+export type CoverUpdate = typeof CoverUpdate.Type
+
+export const CoverUpdates = Schema.Struct({
+  covers: Schema.Array(CoverUpdate).check(Schema.isMaxLength(1000)),
+})
+
+export const MissingCovers = Schema.Struct({
+  payload: Schema.Struct({
+    count: Schema.Int,
+    offset: Schema.Int,
+    total: Schema.Int,
+    releases: Schema.Array(
+      Schema.Struct({
+        artist_name: Schema.String,
+        release_name: Schema.String,
+        listen_count: Schema.Int,
+      }),
+    ),
+  }),
+})
+export type MissingCovers = typeof MissingCovers.Type
+
+/**
+ * Kiku's own endpoints, next to the ListenBrainz ones so a client uses the
+ * same base URL and token. They let the owner's tools backfill covers for
+ * releases that the Cover Art Archive cannot show.
+ */
+export class KikuCovers extends HttpApiGroup.make('kiku', { topLevel: true })
+  .add(
+    HttpApiEndpoint.post('setCovers', '/covers', {
+      payload: CoverUpdates,
+      success: Schema.Struct({ status: Schema.Literal('ok') }),
+    }),
+    // Releases without a release MBID or an owner's cover, most played first.
+    HttpApiEndpoint.get('missingCovers', '/covers/missing', {
+      query: {
+        count: StatsQuery.count,
+        offset: StatsQuery.offset,
+      },
+      success: MissingCovers,
+    }),
+  )
+  .middleware(ListenBrainzToken)
+  .prefix(`${LISTENBRAINZ_PATH}/kiku`) {}
+
+export class ListenBrainzApi extends HttpApi.make('listenbrainz')
+  .add(ListenBrainzCore)
+  .add(KikuCovers) {}

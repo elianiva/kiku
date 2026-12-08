@@ -41,11 +41,24 @@ const durationOf = (track: Track): number | null => {
   return ms === null ? field(Positive, track.additionalInfo['duration']) : Math.ceil(ms / 1000)
 }
 
-const metadataOf = (track: Track) => ({
+const MBID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * The owner's own cover wins. Otherwise a release MBID gives the Cover Art
+ * Archive's 250 px front image, which redirects to the file or answers 404.
+ */
+export const coverUrl = (customCover: string | null, releaseMbid: string | null) =>
+  customCover ??
+  (releaseMbid !== null && MBID.test(releaseMbid)
+    ? `https://coverartarchive.org/release/${releaseMbid.toLowerCase()}/front-250`
+    : null)
+
+const metadataOf = (track: Track, customCover: string | null) => ({
   artist_name: track.artistName,
   track_name: track.trackName,
   release_name: track.releaseName,
   additional_info: track.additionalInfo,
+  cover_url: coverUrl(customCover, track.releaseMbid),
 })
 
 const nowSeconds = Effect.map(Clock.currentTimeMillis, (ms) => Math.floor(ms / 1000))
@@ -91,6 +104,12 @@ export class Library extends Context.Service<
       userName: string,
       query: Readonly<{ range?: ListenBrainz.StatsRange }>,
     ) => Effect.Effect<ListenBrainz.ListeningActivity, ListenBrainz.NotFound>
+    setCovers: (
+      covers: ReadonlyArray<ListenBrainz.CoverUpdate>,
+    ) => Effect.Effect<{ readonly status: 'ok' }>
+    missingCovers: (
+      query: Readonly<{ count?: number; offset?: number }>,
+    ) => Effect.Effect<ListenBrainz.MissingCovers>
   }>
 >()('kiku/backend/Library') {
   static readonly layer = Layer.effect(
@@ -145,7 +164,7 @@ export class Library extends Context.Service<
         inserted_at: listen.insertedAt,
         user_name: owner.userName,
         recording_msid: listen.recordingMsid,
-        track_metadata: metadataOf(listen.track),
+        track_metadata: metadataOf(listen.track, listen.customCover),
       })
 
       const listens = Effect.fn('Library.listens')(function* (
@@ -186,7 +205,9 @@ export class Library extends Context.Service<
         const playing = yield* store.playingNow(yield* nowSeconds)
         const listens = Option.match(playing, {
           onNone: () => [],
-          onSome: (track) => [{ playing_now: true as const, track_metadata: metadataOf(track) }],
+          onSome: ({ track, customCover }) => [
+            { playing_now: true as const, track_metadata: metadataOf(track, customCover) },
+          ],
         })
         return {
           payload: {
@@ -256,6 +277,7 @@ export class Library extends Context.Service<
               artist_name: item.artistName,
               artist_mbids: item.artistMbids,
               listen_count: item.listenCount,
+              cover_url: coverUrl(item.customCover, item.releaseMbid),
             })),
           },
         }
@@ -280,6 +302,7 @@ export class Library extends Context.Service<
               artist_name: item.artistName,
               artist_mbids: item.artistMbids,
               listen_count: item.listenCount,
+              cover_url: coverUrl(item.customCover, item.releaseMbid),
             })),
           },
         }
@@ -314,7 +337,41 @@ export class Library extends Context.Service<
         }
       })
 
+      const setCovers = Effect.fn('Library.setCovers')(function* (
+        covers: ReadonlyArray<ListenBrainz.CoverUpdate>,
+      ) {
+        yield* store.setCovers(
+          covers.map((cover) => ({
+            artistName: cover.artist_name,
+            releaseName: cover.release_name,
+            url: cover.cover_url,
+          })),
+        )
+        return { status: 'ok' as const }
+      })
+
+      const missingCovers = Effect.fn('Library.missingCovers')(function* (
+        query: Readonly<{ count?: number; offset?: number }>,
+      ) {
+        const page = { count: query.count ?? DEFAULT_ITEMS_PER_GET, offset: query.offset ?? 0 }
+        const ranked = yield* store.releasesWithoutCover(page)
+        return {
+          payload: {
+            count: ranked.items.length,
+            offset: page.offset,
+            total: ranked.total,
+            releases: ranked.items.map((item) => ({
+              artist_name: item.artistName,
+              release_name: item.releaseName,
+              listen_count: item.listenCount,
+            })),
+          },
+        }
+      })
+
       return Library.of({
+        setCovers,
+        missingCovers,
         listeningActivity,
         submitListens,
         listens,

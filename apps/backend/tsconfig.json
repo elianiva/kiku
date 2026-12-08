@@ -11,6 +11,12 @@
             "options": {
               "allowedUnstableApis": ["effect/rpc", "effect/http", "effect/ErrorReporter"]
             }
+          },
+          {
+            "include": ["src/platform/**/*.ts"],
+            "options": {
+              "allowedUnstableApis": ["effect/sql", "@effect/sql-d1"]
+            }
           }
         ]
       }

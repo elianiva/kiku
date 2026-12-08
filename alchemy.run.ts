@@ -83,11 +83,16 @@ export default Alchemy.Stack(
   'kiku',
   { providers: Cloudflare.providers(), state },
   Effect.gen(function* () {
+    // Listens and scrobbler tokens. Alchemy applies new migrations on deploy.
+    const Database = Cloudflare.D1.Database('Database', {
+      migrations: './apps/backend/migrations',
+    })
+
     const ApiWorker = Cloudflare.Worker('Api', {
       main: './apps/backend/src/worker.ts',
       // A stable local URL for the service binding. The website takes 5173.
       dev: { port: 1337 },
-      env: { ...sentryEnv },
+      env: { DB: Database, ...sentryEnv },
       ...apiBuild,
       compatibility,
       observability,

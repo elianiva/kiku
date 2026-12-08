@@ -1,0 +1,77 @@
+import { Context, type Effect, type Option } from 'effect'
+
+/** A track as a scrobbler described it, with the MusicBrainz IDs pulled out. */
+export type Track = Readonly<{
+  artistName: string
+  trackName: string
+  releaseName: string | null
+  recordingMbid: string | null
+  releaseMbid: string | null
+  artistMbids: ReadonlyArray<string>
+  /** The client's `additional_info`, kept as it was sent. */
+  additionalInfo: Readonly<Record<string, unknown>>
+}>
+
+/** Times are Unix seconds. */
+export type NewListen = Readonly<{ listenedAt: number; track: Track }>
+
+export type Listen = NewListen &
+  Readonly<{
+    insertedAt: number
+    /** Stable ID for the artist, track, and release text, like ListenBrainz's MessyBrainz ID. */
+    recordingMsid: string
+  }>
+
+/** `after` and `before` are exclusive. Results are newest first. */
+export type ListenQuery = Readonly<{ after?: number; before?: number; count: number }>
+
+/** Both ends are inclusive Unix seconds. */
+export type Window = Readonly<{ from: number; to: number }>
+
+export type Page = Readonly<{ count: number; offset: number }>
+
+/** One page of a ranking, and how many entries the whole ranking has. */
+export type Ranked<A> = Readonly<{ total: number; items: ReadonlyArray<A> }>
+
+export type ArtistCount = Readonly<{
+  artistName: string
+  artistMbids: ReadonlyArray<string>
+  listenCount: number
+}>
+
+export type ReleaseCount = ArtistCount &
+  Readonly<{ releaseName: string; releaseMbid: string | null }>
+
+export type RecordingCount = ArtistCount &
+  Readonly<{
+    trackName: string
+    recordingMbid: string | null
+    releaseName: string | null
+    releaseMbid: string | null
+  }>
+
+export type ListenSummary = Readonly<{
+  count: number
+  latest: number | null
+  oldest: number | null
+}>
+
+/**
+ * Storage for the owner's listens. A listen with the same time, artist, and
+ * track as a stored one is dropped, so clients can retry safely. Storage
+ * failures are defects: callers cannot recover from them.
+ */
+export class ListenStore extends Context.Service<
+  ListenStore,
+  Readonly<{
+    add: (listens: ReadonlyArray<NewListen>, insertedAt: number) => Effect.Effect<void>
+    list: (query: ListenQuery) => Effect.Effect<ReadonlyArray<Listen>>
+    summary: Effect.Effect<ListenSummary>
+    setPlayingNow: (track: Track, expiresAt: number) => Effect.Effect<void>
+    /** The track playing at `now`, unless it expired. */
+    playingNow: (now: number) => Effect.Effect<Option.Option<Track>>
+    topArtists: (window: Window, page: Page) => Effect.Effect<Ranked<ArtistCount>>
+    topReleases: (window: Window, page: Page) => Effect.Effect<Ranked<ReleaseCount>>
+    topRecordings: (window: Window, page: Page) => Effect.Effect<Ranked<RecordingCount>>
+  }>
+>()('kiku/backend/ListenStore') {}

@@ -63,6 +63,22 @@ export class RecentListens extends Query.Service<RecentListens>()('kiku/RecentLi
   )
 }
 
+/** Every listen the owner has, for the pager's position. */
+export class ListenTotal extends Query.Service<ListenTotal>()('kiku/ListenTotal', {
+  args: { userName: Schema.String },
+  success: ListenBrainz.ListenCount,
+  error: ApiError,
+  staleTime: '30 seconds',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* ListenBrainzClient
+      return ({ userName }) =>
+        client.get(`${user(userName)}/listen-count`, ListenBrainz.ListenCount)
+    }),
+  )
+}
+
 export class PlayingNow extends Query.Service<PlayingNow>()('kiku/PlayingNow', {
   args: { userName: Schema.String },
   success: ListenBrainz.PlayingNow,
@@ -161,6 +177,7 @@ export const QueriesLive = Layer.mergeAll(
   ListTokens.layer,
   Layer.mergeAll(
     RecentListens.layer,
+    ListenTotal.layer,
     PlayingNow.layer,
     TopArtists.layer,
     TopReleases.layer,

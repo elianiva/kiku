@@ -8,6 +8,7 @@ import {
   Activity,
   GetOwner,
   ListTokens,
+  ListenTotal,
   PAGE_SIZE,
   PlayingNow,
   QueriesLive,
@@ -43,6 +44,7 @@ export const Message = UiSchema.TaggedEnum({
   SucceededRevokeToken: {},
   ClickedOlder: { before: Schema.Int },
   ClickedNewer: {},
+  ClickedLatest: {},
 })
 export type Message = typeof Message.Type
 
@@ -156,6 +158,7 @@ const MainDef = Html.component({
     playing: { query: PlayingNow, args: userArgs },
     listens: { query: RecentListens, args: listensArgs },
     latest: { query: RecentListens, args: latestArgs },
+    total: { query: ListenTotal, args: userArgs },
     activity: { query: Activity, args: statsArgs },
     artists: { query: TopArtists, args: statsArgs },
     releases: { query: TopReleases, args: statsArgs },
@@ -407,38 +410,141 @@ const tops = MainDef.fragment((h) => {
   ]
 })
 
+const pageDay = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' })
+const pageClock = new Intl.DateTimeFormat('en', {
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+})
+
+/** `Dec 7, 15:55 → 22:07`, with the second day only when the page spans two. */
+const pageSpan = (from: number, to: number) => {
+  const [a, b] = [new Date(from * 1000), new Date(to * 1000)]
+  const sameDay = pageDay.format(a) === pageDay.format(b)
+  return `${pageTime.format(a)} → ${sameDay ? pageClock.format(b) : pageTime.format(b)}`
+}
+
+const pageTime = new Intl.DateTimeFormat('en', {
+  month: 'short',
+  day: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+})
+
+/** Where the pager stands: the rows it shows, whether it can go older, and the cursor for it. */
+type PagerState = Readonly<{
+  page: number
+  shown: number
+  total: number | null
+  hasOlder: boolean
+  before: number
+}>
+
+/**
+ * Newer and Older step one page; Latest jumps back to the first. The footer
+ * copy links to the section, so after paging from the bottom the list starts
+ * at the top of the screen again.
+ */
+const pager = MainDef.fragment((h, state: PagerState, place: 'head' | 'foot') => {
+  const from = (state.page - 1) * PAGE_SIZE + 1
+  const to = from + state.shown - 1
+  const position = h.p
+    .class(styles.position)
+    .attr('aria-live', place === 'head' ? 'polite' : 'off')
+    .children(
+      state.shown === 0
+        ? 'No listens'
+        : [
+            h.b.children(`${formatCount(from)}–${formatCount(to)}`),
+            state.total === null ? '' : ` of ${formatCount(state.total)}`,
+          ],
+    )
+  const button = (
+    label: string,
+    text: string | ReadonlyArray<string>,
+    disabled: boolean,
+    message: Message,
+    icon: boolean,
+  ) => {
+    // A link cannot be disabled, so a control with nowhere to go stays a disabled button.
+    const node =
+      place === 'foot' && !disabled
+        ? h.a.attr('href', '#recent-listens')
+        : h.button.attr('type', 'button').disabled(disabled)
+    return node
+      .class(classes(styles.pageButton, icon && styles.iconButton))
+      .attr('aria-label', label)
+      .attr('title', label)
+      .on('click', message)
+      .children(...(typeof text === 'string' ? [text] : text).map((part) => h.span.children(part)))
+  }
+  const newer = button(
+    'Newer listens',
+    place === 'head' ? '‹' : ['‹', 'Newer'],
+    state.page === 1,
+    Message.ClickedNewer(),
+    place === 'head',
+  )
+  const older = button(
+    'Older listens',
+    place === 'head' ? '›' : ['Older', '›'],
+    !state.hasOlder,
+    Message.ClickedOlder({ before: state.before }),
+    place === 'head',
+  )
+  const latest =
+    state.page > 2 &&
+    button('Back to the latest listens', '«', false, Message.ClickedLatest(), true)
+  return place === 'head'
+    ? h.div
+        .class(styles.pager)
+        .children(position, h.div.class(styles.pagerGroup).children(latest, newer, older))
+    : h.nav
+        .class(styles.pagerFoot)
+        .attr('aria-label', 'Recent listens pages')
+        .children(
+          h.div.class(styles.pagerGroup).children(latest, newer),
+          position,
+          h.div.class(styles.pagerGroup).children(older),
+        )
+})
+
 const recent = MainDef.fragment((h, pages: ReadonlyArray<number>) => {
   const listens = AsyncResult.isSuccess(h.queries.listens)
     ? h.queries.listens.value.payload
     : undefined
+  const first = listens?.listens[0]
   const last = listens?.listens.at(-1)
-  // A full page whose last listen is not the oldest one has more after it.
-  const hasOlder =
-    listens !== undefined &&
-    last !== undefined &&
-    listens.listens.length === PAGE_SIZE &&
-    (listens.oldest_listen_ts === null || last.listened_at > listens.oldest_listen_ts)
+  const state: PagerState = {
+    page: pages.length + 1,
+    shown: listens?.listens.length ?? 0,
+    total: AsyncResult.isSuccess(h.queries.total) ? h.queries.total.value.payload.count : null,
+    // A full page whose last listen is not the oldest one has more after it.
+    hasOlder:
+      listens !== undefined &&
+      last !== undefined &&
+      listens.listens.length === PAGE_SIZE &&
+      (listens.oldest_listen_ts === null || last.listened_at > listens.oldest_listen_ts),
+    before: last?.listened_at ?? 0,
+  }
   return h.section
+    .attr('id', 'recent-listens')
     .class(classes(styles.cell, styles.recentCell, styles.vbs, waiting(h.queries.listens)))
     .children(
-      h.div.class(styles.head).children(
-        h.h2.class(styles.label).children('Recent listens'),
-        h.div.class(styles.pager).children(
-          h.span.class(styles.aside).children(`Page ${pages.length + 1}`),
-          h.button
-            .class(styles.secondary)
-            .attr('type', 'button')
-            .disabled(pages.length === 0)
-            .on('click', Message.ClickedNewer())
-            .children('← Newer'),
-          h.button
-            .class(styles.secondary)
-            .attr('type', 'button')
-            .disabled(!hasOlder)
-            .on('click', Message.ClickedOlder({ before: last?.listened_at ?? 0 }))
-            .children('Older →'),
+      h.div
+        .class(styles.head)
+        .children(
+          h.div
+            .class(styles.pager)
+            .children(
+              h.h2.class(styles.label).children('Recent listens'),
+              first !== undefined &&
+                last !== undefined &&
+                h.span.class(styles.span).children(pageSpan(last.listened_at, first.listened_at)),
+            ),
+          pager(h, state, 'head'),
         ),
-      ),
       AsyncResult.match(h.queries.listens, {
         onInitial: () => null,
         onFailure: () => h.p.class(styles.alert).children('Could not load the listens.'),
@@ -477,6 +583,7 @@ const recent = MainDef.fragment((h, pages: ReadonlyArray<number>) => {
                 ),
               ),
       }),
+      state.shown > 0 && (state.page > 1 || state.hasOlder) && pager(h, state, 'foot'),
     )
 })
 
@@ -578,6 +685,7 @@ export const Main = MainDef.make({
     SucceededRevokeToken: ($) => $.model,
     ClickedOlder: ($, { before }) => $.evolve({ pages: [...$.model.pages, before] }),
     ClickedNewer: ($) => $.evolve({ pages: $.model.pages.slice(0, -1) }),
+    ClickedLatest: ($) => $.evolve({ pages: [] }),
   },
   head: () => [Head.title('Kiku')],
   view: (h, model) =>

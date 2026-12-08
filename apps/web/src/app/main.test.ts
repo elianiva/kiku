@@ -28,7 +28,7 @@ test('revoking a token hides the token shown after creation', () => {
   expect(story.model.created).toBeNull()
 })
 
-test('older and newer walk the listen pages back to the newest one', () => {
+test('older, newer, and latest walk the listen pages back to the newest one', () => {
   const story = Story.start(Main, {}).keepPending('owner').keepPending('tokens')
 
   story.send(Message.ClickedOlder({ before: 300 }))
@@ -38,5 +38,10 @@ test('older and newer walk the listen pages back to the newest one', () => {
   story.send(Message.ClickedNewer())
   story.send(Message.ClickedNewer())
   story.send(Message.ClickedNewer())
+  expect(story.model.pages).toEqual([])
+
+  story.send(Message.ClickedOlder({ before: 300 }))
+  story.send(Message.ClickedOlder({ before: 200 }))
+  story.send(Message.ClickedLatest())
   expect(story.model.pages).toEqual([])
 })

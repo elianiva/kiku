@@ -1,5 +1,5 @@
 import * as Effect from 'effect/Effect'
-import { SystemRpc } from '@template/rpc'
+import { SystemRpc } from '@kiku/rpc'
 
 export const SystemHandlers = SystemRpc.toLayer(
   Effect.succeed(

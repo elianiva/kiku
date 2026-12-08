@@ -1,5 +1,5 @@
 {
-  "name": "@template/rpc",
+  "name": "@kiku/rpc",
   "private": true,
   "type": "module",
   "exports": {

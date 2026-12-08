@@ -161,7 +161,7 @@ export const styles = {
     fontSize: '0.7rem',
   }),
   ranked: css({ display: 'flex', flexDirection: 'column', gap: '3.5' }),
-  rankRow: css({ display: 'flex', alignItems: 'baseline', gap: '3', fontSize: '0.95rem' }),
+  rankRow: css({ display: 'flex', alignItems: 'center', gap: '3', fontSize: '0.95rem' }),
   rank: css({ w: '4', color: 'var(--tone)', fontFamily: 'mono', fontSize: '0.7rem' }),
   rankName: css({ flex: '1', minW: '0' }),
   detail: css({ color: 'muted', fontSize: '0.8rem' }),
@@ -171,8 +171,18 @@ export const styles = {
     fontSize: '0.75rem',
     fontVariantNumeric: 'tabular-nums',
   }),
-  track: css({ ml: '7', mt: '1.5', h: '4px', borderRadius: 'full', bg: 'var(--wash)' }),
+  track: css({ mt: '1.5', h: '4px', borderRadius: 'full', bg: 'var(--wash)' }),
   fill: css({ h: 'full', borderRadius: 'full', bg: 'var(--tone)' }),
+  cover: css({
+    flexShrink: '0',
+    w: '10',
+    h: '10',
+    borderRadius: '6px',
+    bg: 'var(--wash)',
+    boxShadow: 'inset 0 0 0 1px rgb(0 0 0 / 6%)',
+    overflow: 'hidden',
+    '& img': { w: 'full', h: 'full', objectFit: 'cover' },
+  }),
   rows: css({ display: 'flex', flexDirection: 'column' }),
   row: css({
     display: 'flex',
@@ -319,7 +329,29 @@ export const ActivityChart = <M>(
   )
 }
 
-export type RankedItem = Readonly<{ name: string; detail: string | null; count: number }>
+/** Only URLs a browser can load. The owner's tools may store other schemes. */
+const loadable = (url: string | null) =>
+  url !== null && /^(https?:|data:image\/)/.test(url) ? url : null
+
+/**
+ * A release's cover, or a tile in the cell's color while there is none. The
+ * empty `alt` keeps a missing Cover Art Archive image from showing an icon.
+ */
+export const Cover = <M>(h: Html.H<M>, url: string | null) => {
+  const src = loadable(url)
+  return h.div
+    .class(styles.cover)
+    .attr('aria-hidden', 'true')
+    .children(src !== null && h.img.attrs({ src, alt: '', loading: 'lazy' }))
+}
+
+/** `cover` is left out for lists without covers, such as artists. */
+export type RankedItem = Readonly<{
+  name: string
+  detail: string | null
+  count: number
+  cover?: string | null
+}>
 
 /** A top list: rank, name, count, and a bar scaled to the first entry. */
 export const RankedList = <M>(h: Html.H<M>, items: ReadonlyArray<RankedItem>) => {
@@ -337,6 +369,7 @@ export const RankedList = <M>(h: Html.H<M>, items: ReadonlyArray<RankedItem>) =>
                   .class(styles.rankRow)
                   .children(
                     h.span.class(styles.rank).children(String(index + 1)),
+                    item.cover !== undefined && Cover(h, item.cover),
                     h.div
                       .class(styles.rankName)
                       .children(
@@ -345,13 +378,15 @@ export const RankedList = <M>(h: Html.H<M>, items: ReadonlyArray<RankedItem>) =>
                           h.p
                             .class([styles.detail, styles.ellipsis].join(' '))
                             .children(item.detail),
+                        h.div
+                          .class(styles.track)
+                          .children(
+                            h.div
+                              .class(styles.fill)
+                              .style({ width: `${(item.count / top) * 100}%` }),
+                          ),
                       ),
                     h.span.class(styles.count).children(formatCount(item.count)),
-                  ),
-                h.div
-                  .class(styles.track)
-                  .children(
-                    h.div.class(styles.fill).style({ width: `${(item.count / top) * 100}%` }),
                   ),
               ),
           ),

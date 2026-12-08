@@ -18,7 +18,7 @@ import {
   TopReleases,
   toApiError,
 } from './queries.ts'
-import { ActivityChart, RankedList, formatCount, formatWhen, styles } from './ui.ts'
+import { ActivityChart, Cover, RankedList, formatCount, formatWhen, styles } from './ui.ts'
 
 export const Message = UiSchema.TaggedEnum({
   SelectedRange: { range: Range },
@@ -242,6 +242,7 @@ const overview = MainDef.fragment((h, range: Range) => {
               name: r.release_name,
               detail: r.artist_name,
               count: r.listen_count,
+              cover: r.cover_url,
             })),
           ),
       }),
@@ -258,6 +259,7 @@ const overview = MainDef.fragment((h, range: Range) => {
               name: r.track_name,
               detail: r.artist_name,
               count: r.listen_count,
+              cover: r.cover_url,
             })),
           ),
       }),
@@ -283,6 +285,7 @@ const recent = MainDef.fragment((h) =>
                     )
                     .class(styles.row)
                     .children(
+                      Cover(h, listen.track_metadata.cover_url),
                       h.div
                         .class(styles.grow)
                         .children(

@@ -63,6 +63,7 @@ export const ListenBrainzHandlers = HttpApiBuilder.group(
       topArtists: ({ params, query }) => library.topArtists(params.user_name, query),
       topReleases: ({ params, query }) => library.topReleases(params.user_name, query),
       topRecordings: ({ params, query }) => library.topRecordings(params.user_name, query),
+      listeningActivity: ({ params, query }) => library.listeningActivity(params.user_name, query),
     })
   }),
 ).pipe(Layer.provide(TokenAuth))

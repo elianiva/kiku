@@ -1,7 +1,7 @@
 import { Clock, Context, Effect, Layer, Option, Schema } from 'effect'
 import { ListenBrainz } from '@kiku/rpc'
 import { Owner } from '../owner/owner.ts'
-import { windowFor } from './ranges.ts'
+import { bucketsFor, windowFor } from './ranges.ts'
 import { ListenStore, type Listen, type Track } from './store.ts'
 
 /** ListenBrainz's limits and defaults, so clients see the same behavior. */
@@ -87,6 +87,10 @@ export class Library extends Context.Service<
       userName: string,
       query: StatsQuery,
     ) => Effect.Effect<typeof ListenBrainz.RecordingStats.Type, ListenBrainz.NotFound>
+    listeningActivity: (
+      userName: string,
+      query: Readonly<{ range?: ListenBrainz.StatsRange }>,
+    ) => Effect.Effect<ListenBrainz.ListeningActivity, ListenBrainz.NotFound>
   }>
 >()('kiku/backend/Library') {
   static readonly layer = Layer.effect(
@@ -281,7 +285,37 @@ export class Library extends Context.Service<
         }
       })
 
+      const listeningActivity = Effect.fn('Library.listeningActivity')(function* (
+        userName: string,
+        query: Readonly<{ range?: ListenBrainz.StatsRange }>,
+      ) {
+        yield* requireOwner(userName)
+        const now = yield* nowSeconds
+        const range = query.range ?? 'all_time'
+        const window = windowFor(range, now)
+        const days = yield* store.dailyCounts(window)
+        const buckets = bucketsFor(range, window, (yield* store.summary).oldest)
+        return {
+          payload: {
+            user_id: owner.userName,
+            range,
+            from_ts: window.from,
+            to_ts: window.to,
+            last_updated: now,
+            listening_activity: buckets.map((bucket) => ({
+              from_ts: bucket.from,
+              to_ts: bucket.to,
+              time_range: bucket.label,
+              listen_count: days
+                .filter((day) => day.day >= bucket.from && day.day <= bucket.to)
+                .reduce((sum, day) => sum + day.listenCount, 0),
+            })),
+          },
+        }
+      })
+
       return Library.of({
+        listeningActivity,
         submitListens,
         listens,
         listenCount,

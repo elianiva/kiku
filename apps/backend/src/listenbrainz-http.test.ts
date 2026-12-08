@@ -189,3 +189,31 @@ test('an import feeds the stats endpoints, and other user names are unknown', as
   })
   expect(await call('/user/elianiva/listens?min_ts=1&max_ts=2')).toMatchObject({ status: 400 })
 })
+
+test('listening activity sums the listens in each bucket', async () => {
+  const day = (y: number, m: number, d: number, h = 12) => Date.UTC(y, m, d, h) / 1000
+  await submit({
+    listen_type: 'import',
+    payload: [
+      listen(day(2024, 2, 5), 'A', 'x'),
+      listen(day(2025, 5, 1, 0), 'A', 'y'),
+      listen(day(2025, 11, 31, 23), 'B', 'x'),
+    ],
+  })
+
+  const { status, body } = await call('/stats/user/elianiva/listening-activity?range=all_time')
+
+  expect(status).toBe(200)
+  const buckets: ReadonlyArray<{ time_range: string; listen_count: number }> =
+    body.payload.listening_activity
+  const count = (month: string) => buckets.find((b) => b.time_range === month)?.listen_count
+  expect(buckets[0]).toEqual({
+    from_ts: day(2024, 2, 1, 0),
+    to_ts: day(2024, 3, 1, 0) - 1,
+    time_range: '2024-03',
+    listen_count: 1,
+  })
+  expect([count('2024-04'), count('2025-06'), count('2025-12'), count('2026-01')]).toEqual([
+    0, 1, 1, 0,
+  ])
+})

@@ -182,6 +182,26 @@ export const RecordingStats = Schema.Struct({
   }),
 })
 
+/** Listens per time bucket. Buckets are days, weeks, months, or years, depending on the range. */
+export const ListeningActivity = Schema.Struct({
+  payload: Schema.Struct({
+    user_id: Schema.String,
+    range: StatsRange,
+    from_ts: Schema.Int,
+    to_ts: Schema.Int,
+    last_updated: Schema.Int,
+    listening_activity: Schema.Array(
+      Schema.Struct({
+        from_ts: Schema.Int,
+        to_ts: Schema.Int,
+        time_range: Schema.String,
+        listen_count: Schema.Int,
+      }),
+    ),
+  }),
+})
+export type ListeningActivity = typeof ListeningActivity.Type
+
 /**
  * Scrobblers send `Authorization: Token <token>`. The middleware owns the
  * prefix, so the endpoint never sees the raw header.
@@ -249,6 +269,12 @@ export class ListenBrainzCore extends HttpApiGroup.make('core', { topLevel: true
       params: userParams,
       query: StatsQuery,
       success: RecordingStats,
+      error: NotFound,
+    }),
+    HttpApiEndpoint.get('listeningActivity', '/stats/user/:user_name/listening-activity', {
+      params: userParams,
+      query: { range: Schema.optionalKey(StatsRange) },
+      success: ListeningActivity,
       error: NotFound,
     }),
   )

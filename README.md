@@ -9,8 +9,8 @@ It serves these ListenBrainz endpoints under `/api/listenbrainz/1`:
 - `POST /submit-listens` with `single`, `import`, and `playing_now` listens.
 - `GET /validate-token`.
 - `GET /user/{user}/listens`, `/listen-count`, and `/playing-now`.
-- `GET /stats/user/{user}/artists`, `/releases`, and `/recordings`, with
-  `range`, `count`, and `offset`.
+- `GET /stats/user/{user}/artists`, `/releases`, `/recordings`, and
+  `/listening-activity`, with `range`, `count`, and `offset`.
 
 Feedback, playlists, recommendations, MusicBrainz mapping, and deleting
 listens are left out.

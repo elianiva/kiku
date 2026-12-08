@@ -50,6 +50,9 @@ export type RecordingCount = ArtistCount &
     releaseMbid: string | null
   }>
 
+/** Listens on one UTC day. `day` is the Unix second the day starts at. */
+export type DayCount = Readonly<{ day: number; listenCount: number }>
+
 export type ListenSummary = Readonly<{
   count: number
   latest: number | null
@@ -73,5 +76,7 @@ export class ListenStore extends Context.Service<
     topArtists: (window: Window, page: Page) => Effect.Effect<Ranked<ArtistCount>>
     topReleases: (window: Window, page: Page) => Effect.Effect<Ranked<ReleaseCount>>
     topRecordings: (window: Window, page: Page) => Effect.Effect<Ranked<RecordingCount>>
+    /** Days without listens are left out. Oldest first. */
+    dailyCounts: (window: Window) => Effect.Effect<ReadonlyArray<DayCount>>
   }>
 >()('kiku/backend/ListenStore') {}

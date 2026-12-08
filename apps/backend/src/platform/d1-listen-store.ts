@@ -49,6 +49,7 @@ const RecordingRow = Schema.Struct({
 })
 
 const Total = Schema.Struct({ total: Schema.Int })
+const DayRow = Schema.Struct({ day: Schema.Int, listen_count: Schema.Int })
 const Summary = Schema.Struct({
   count: Schema.Int,
   latest: Schema.NullOr(Schema.Int),
@@ -298,7 +299,17 @@ export const D1ListenStore = Layer.effect(
       }
     }, Effect.orDie)
 
+    const dailyCounts = Effect.fn('ListenStore.dailyCounts')(function* (window: Window) {
+      const result = yield* sql`
+        SELECT (listened_at / 86400) * 86400 AS day, COUNT(*) AS listen_count
+        FROM listens WHERE ${between(window)}
+        GROUP BY day ORDER BY day
+      `.pipe(Effect.flatMap(rows(DayRow)))
+      return result.map((row) => ({ day: row.day, listenCount: row.listen_count }))
+    }, Effect.orDie)
+
     return ListenStore.of({
+      dailyCounts,
       add,
       list,
       summary,

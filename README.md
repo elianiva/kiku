@@ -1,22 +1,30 @@
 # Kiku
 
-Cloudflare · Alchemy · Effect UI · Effect.
+Kiku is a single-user scrobble server that replaces Last.fm. It speaks the
+part of the ListenBrainz API that scrobblers and a music site need, stores
+listens in Cloudflare D1, and lets only its owner in through Cloudflare Access.
 
-A strict, extensible full-stack starter for Cloudflare Workers, Alchemy,
-Effect UI, and Effect. Cloudflare runs the code, Alchemy owns the infrastructure,
-Effect UI owns the browser, and Effect owns the server and the shared contract.
+It serves these ListenBrainz endpoints under `/api/listenbrainz/1`:
 
-The website and the API are separate apps. Alchemy composes them into one
-deployment, with a service binding routing same-origin API requests to the
-backend.
+- `POST /submit-listens` with `single`, `import`, and `playing_now` listens.
+- `GET /validate-token`.
+- `GET /user/{user}/listens`, `/listen-count`, and `/playing-now`.
+- `GET /stats/user/{user}/artists`, `/releases`, and `/recordings`, with
+  `range`, `count`, and `offset`.
 
-The starter also includes:
+Feedback, playlists, recommendations, MusicBrainz mapping, and deleting
+listens are left out.
 
-- An Effect RPC client that is already wired into the app.
-- Sentry errors, traces, and profiles in the browser, and errors and traces in
-  both Workers. Without a DSN the SDK stays off.
-- A per-IP rate limit at the website Worker that fails open.
-- A D1 store recipe, a platform adapter seam, and a manual deploy workflow.
+## Connect a scrobbler
+
+1. Open the site and sign in with Cloudflare Access.
+2. Create a token. Kiku shows it once.
+3. In Pano Scrobbler, add a ListenBrainz-compatible server with the URL from
+   the page, such as `https://kiku.example.com/api/listenbrainz`, and the
+   token.
+
+Another client sends `Authorization: Token <token>` to
+`<url>/1/submit-listens`, as it would to listenbrainz.org.
 
 ## Apps and packages
 
@@ -35,24 +43,15 @@ pnpm dev
 
 The Alchemy stack creates the website and API Workers.
 
-## Make it yours
-
-Run the rename script once, before the first feature:
-
-```sh
-pnpm rename my-app
-pnpm install
-```
-
-It updates the package scope, the Alchemy stack name, page titles, the favicon
-label, the test URL, and the README heading. It skips `pnpm-lock.yaml`; the
-install refreshes it.
-
 ## Environment
 
 Copy `.env.example` to `.env`. Sentry is optional: without a DSN the browser and
 both Workers keep the SDK off. The source-map upload also needs
 `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, and `SENTRY_PROJECT`.
+
+A deploy also needs `OWNER_NAME` (the ListenBrainz user name), `OWNER_EMAIL`
+(the Access identity allowed in), `KIKU_DOMAIN`, and `ACCESS_TEAM_DOMAIN`.
+`pnpm dev` uses placeholders and skips Access.
 
 The rate limit is declared in `alchemy.run.ts`. Change its `namespaceId` to a
 value that is unique in your Cloudflare account.

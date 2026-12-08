@@ -39,8 +39,9 @@ composition root also allows `effect/http-api` in `src/listenbrainz-http.ts`,
 which serves the ListenBrainz endpoints.
 
 `apps/web` allows `effect/ui` in all of `src/`, because every `effect/ui` module
-is unstable. It allows `effect/rpc` and `effect/http` in `src/platform/**/*.ts`
-only, where its RPC client lives.
+is unstable, and `effect/reactivity` for the query results. It allows
+`effect/rpc` and `effect/http` in `src/platform/**/*.ts` only, where its RPC and
+ListenBrainz clients live.
 
 Add an allowance only when the unstable call is the point of the file, and keep
 the pattern narrow. Backend contexts have no allowance, so unstable Effect

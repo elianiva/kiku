@@ -83,30 +83,29 @@ on:
 
 Keep the `production` environment approval if you want a human gate.
 
-## Custom domain
+## Domain and Cloudflare Access
 
-Only the `prod` stage should attach the public domain. Add it to the `Website`
-resource in `alchemy.run.ts`:
+Kiku runs on its own hostname behind Cloudflare Access. Set these before a
+deploy; `alchemy.run.ts` stops the deploy when one is missing:
 
-```ts
-const Website = Cloudflare.Website.Vite('Website', {
-  rootDir: 'apps/web',
-  main: 'src/worker.ts',
-  env: { API: ApiWorker, ...sentryEnv, ...rateLimits },
-  assets: { runWorkerFirst: [`${API_PREFIX}/*`] },
-  ...(stage === 'prod' && {
-    domain: {
-      name: 'example.com',
-      redirects: ['www.example.com'],
-    },
-  }),
-  compatibility,
-  observability,
-})
-```
+| Variable             | Value                                                                 |
+| -------------------- | --------------------------------------------------------------------- |
+| `OWNER_NAME`         | The ListenBrainz user name in API paths.                              |
+| `OWNER_EMAIL`        | The only email Access lets in and the token page accepts.             |
+| `KIKU_DOMAIN`        | A hostname in a zone of the same account, such as `kiku.example.com`. |
+| `ACCESS_TEAM_DOMAIN` | `https://<team>.cloudflareaccess.com`, from Zero Trust settings.      |
 
-The zone must already exist in the Cloudflare account. The API Worker keeps
-`workersDev: false`; remove that line only when the API needs its own hostname.
+The deploy creates two Access applications. `OwnerAccess` covers the whole
+hostname and allows only `OWNER_EMAIL`. `ScrobblerBypass` covers
+`/api/listenbrainz` and bypasses Access, because scrobblers cannot sign in;
+the API checks its own tokens there. Access applies the more specific path
+first. The API token needs Access: Apps and Policies: Edit in addition to the
+Workers and D1 permissions.
+
+The Website drops its `workers.dev` URL when it has a domain, so no public URL
+skips Access. The API Worker verifies the `Cf-Access-Jwt-Assertion` header
+itself: the website Worker forwards requests through a service binding, which
+does not carry `ctx.access`.
 
 ## Secrets and environment variables
 

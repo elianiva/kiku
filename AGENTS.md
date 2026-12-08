@@ -22,7 +22,7 @@ This repository is a pnpm monorepo for an Effect + Effect UI application deploye
 - Keep Cloudflare services out of the starter unless a concrete feature needs them.
 - Sentry lives at the app edges: the browser platform module, the Worker entries, and the Effect layers in `handler.ts`. Contexts use `Effect.withSpan` and never import Sentry. `ApiError` stays out of the issue stream.
 - The website Worker rate limit fails open when its binding is missing or throws.
-- Use only `tsrs` and `effect-tsgo tsrs` (the Effect-patched `tsrs` from `@effect/tsgo`) for diagnostics. Never run `tsc` or `tsgo`; do not add `typescript` or turn on `typeCheck` in `vite.config.ts`.
+- Use only `tsrs` and `effect-tsgo` for diagnostics. `effect-tsgo` uses the pinned TypeScript 7 binary; `vp lint` runs its type-aware rules through the `tsrs` that Vite+ bundles. Never run `tsc` or `tsgo` directly, or `vp lint --type-check`; do not turn on `typeCheck` in `vite.config.ts`.
 - Effect diagnostics run in `pnpm typecheck`. `vp lint` stays on Vite+'s tsrs backend, so do not patch Oxlint.
 - Run `pnpm rename <name>` once, before the first feature, to replace the template's package scope and stack name.
 
@@ -34,7 +34,7 @@ This repository is a pnpm monorepo for an Effect + Effect UI application deploye
 - `pnpm rename <name>` replaces the template's package scope and stack name.
 - `.agents/setup` prepares a fresh orb: Node 26, pnpm 12, `.env`, and dependencies.
 - `.agents/resume` repairs the hooks and `.env` after an orb wakes. It does not install dependencies.
-- `pnpm deploy` changes Cloudflare infrastructure. Do not run it without explicit approval. The manual `Deploy` workflow does the same thing.
+- `pnpm deploy` changes Cloudflare infrastructure. Do not run it without explicit approval. A push to `main` deploys through CI once every check passes.
 
 See `docs/architecture.md` and `docs/tooling.md` before changing workspace boundaries or tool ownership. `docs/guardrails.md` lists the rules this repository enforces and the check behind each one. `docs/recipes.md` shows the D1 and binding path, `docs/deploy.md` covers deployment, and `docs/production.md` covers the launch baseline.
 

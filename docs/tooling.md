@@ -11,7 +11,7 @@
 | Alchemy                    | Local Cloudflare development and deployment through the root `alchemy.run.ts`         |
 | Vitest                     | Unit and integration tests                                                            |
 | `tsrs`                     | TypeScript 7 compiler for type checking and Oxlint's type-aware rules                 |
-| `@effect/tsgo`             | `effect-tsgo tsrs`: `tsrs` patched with Effect diagnostics in `pnpm typecheck`        |
+| `effect-tsgo`              | Effect diagnostics; runs in `pnpm typecheck`                                          |
 | `@effect/language-service` | Effect diagnostics config and editor support, including `allowedUnstableApis`         |
 | Panda CSS                  | Styles in `apps/web`: `css()` calls, design tokens, and the generated `styled-system` |
 | Sentry                     | Browser and Worker errors, traces, profiles, and hidden source-map upload             |
@@ -28,9 +28,9 @@ Dependencies are pinned to exact versions in workspace manifests and `pnpm-lock.
 
 ## TypeScript and unstable Effect APIs
 
-`pnpm typecheck` runs `effect-tsgo tsrs --noEmit`, the stock `tsrs` with the Effect language service built in. It reads the `@effect/language-service` plugin entry in each tsconfig. Effect warnings fail the command. Quick fixes, refactors, and completions are editor features that it does not provide.
+`pnpm typecheck` runs `tsrs --noEmit`, then `effect-tsgo diagnostics --strict`, which reads the `@effect/language-service` plugin entry in each tsconfig. Effect warnings fail the command. Quick fixes, refactors, and completions are editor features that the diagnostics command does not provide.
 
-`tsrs` and `effect-tsgo tsrs` are the only type checkers. The workspace does not install `typescript`. Do not use `tsc` or `tsgo`.
+`tsrs` and `effect-tsgo` are the only type checkers. The workspace installs TypeScript 7 only because `effect-tsgo diagnostics` needs a TypeScript binary; do not run `tsc` or `tsgo` directly.
 
 Vite+ 1.7 runs Oxlint's type-aware rules on `tsrs-lint`, the same Rust compiler, so linting needs no extra backend. The Effect diagnostics run only in `pnpm typecheck`; they do not patch Oxlint, and `vite.config.ts` enables no Effect lint preset.
 
@@ -47,8 +47,8 @@ pnpm dev
 pnpm rename my-app
 ```
 
-`pnpm deploy` modifies Cloudflare infrastructure. It is not part of routine verification. For a CI deploy, use the manual `Deploy` workflow described in [Deploy](deploy.md).
+`pnpm deploy` modifies Cloudflare infrastructure. It is not part of routine verification. CI deploys every push to `main` that passes the checks; see [Deploy](deploy.md).
 
 ## CI
 
-`.github/workflows/ci.yml` runs each check in its own job and restores `.turbo/cache` for typecheck, test, and build. `.github/workflows/deploy.yml` is manual and runs `alchemy deploy --stage prod --yes`.
+`.github/workflows/ci.yml` runs each check in its own job and restores `.turbo/cache` for typecheck, test, and build. On a push to `main`, a `deploy` job waits for all four and runs `alchemy deploy --stage prod --yes`.

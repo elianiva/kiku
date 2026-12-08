@@ -1,20 +1,18 @@
+import { D1Client } from '@effect/sql-d1'
 import * as Sentry from '@sentry/cloudflare'
 import { layerLogger, layerTracer } from '@sentry/effect'
 import { Cause, ErrorReporter, Schema } from 'effect'
+import { HttpServer } from 'effect/http'
 import * as HttpRouter from 'effect/http/HttpRouter'
 import * as Layer from 'effect/Layer'
 import { RpcSerialization, RpcServer } from 'effect/rpc'
 import { Api, ApiError, RPC_PATH } from '@kiku/rpc'
+import { Library } from './contexts/listens/library.ts'
+import { Owner } from './contexts/owner/owner.ts'
 import { SystemHandlers } from './contexts/system/handlers.ts'
-
-/**
- * The bindings the stack gives the API Worker. Sentry is optional: without a DSN
- * the SDK stays off and the Worker still serves the contract.
- */
-export type Env = Readonly<{
-  SENTRY_DSN?: string
-  SENTRY_RELEASE?: string
-}>
+import { ListenBrainzRoutes } from './listenbrainz-http.ts'
+import { D1ListenStore } from './platform/d1-listen-store.ts'
+import { D1TokenStore } from './platform/d1-token-store.ts'
 
 /**
  * Sentry gets every failure Effect reports except `ApiError`: it is the declared
@@ -43,30 +41,31 @@ const SentryErrors = ErrorReporter.layer(
 const SentryLive = Layer.mergeAll(SentryErrors, layerTracer, layerLogger)
 
 /**
- * The dependencies the RPC surface needs. Each context contributes one handler
- * layer. A store or a host adapter is added here, never imported by a context.
- *
- * The default is the real composition. A test passes a fake layer to replace
- * one context without starting the Worker.
+ * What the API Worker needs from its host. Stores and host adapters are chosen
+ * here, never imported by a context. A test passes a SQLite-backed `db` and
+ * may replace a context's handler layer without starting the Worker.
  */
 export type HandlerInput = Readonly<{
-  system: typeof SystemHandlers
+  db: D1Database
+  owner: Owner['Service']
+  system?: typeof SystemHandlers
 }>
 
-const defaults: HandlerInput = { system: SystemHandlers }
-
-export const handlerFor = (input: HandlerInput = defaults) =>
-  HttpRouter.toWebHandler(
-    RpcServer.layerHttp({
-      group: Api,
-      path: RPC_PATH,
-      protocol: 'http',
-    }).pipe(
-      Layer.provide(input.system),
-      Layer.provideMerge(RpcSerialization.layerJson),
+export const handlerFor = (input: HandlerInput) => {
+  const stores = Layer.mergeAll(D1ListenStore, D1TokenStore).pipe(
+    Layer.provide(D1Client.layer({ db: input.db })),
+    Layer.orDie,
+  )
+  const rpc = RpcServer.layerHttp({ group: Api, path: RPC_PATH, protocol: 'http' }).pipe(
+    Layer.provide(input.system ?? SystemHandlers),
+    Layer.provideMerge(RpcSerialization.layerJson),
+  )
+  return HttpRouter.toWebHandler(
+    Layer.mergeAll(rpc, ListenBrainzRoutes).pipe(
+      Layer.provide(Library.layer),
+      Layer.provide(Layer.mergeAll(stores, Layer.succeed(Owner, input.owner))),
+      Layer.provide(HttpServer.layerServices),
       Layer.provide(SentryLive),
     ),
   )
-
-/** The Worker's handler. Tests build their own with `handlerFor`. */
-export const handler = handlerFor()
+}

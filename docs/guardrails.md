@@ -33,7 +33,8 @@ composition root, Worker entry, and Worker test:
 ```
 
 The backend also allows `effect/sql` and `@effect/sql-d1` in `src/platform`,
-where the D1 stores live.
+where the D1 stores live, and `effect/http-api` in `src/listenbrainz-http.ts`,
+which serves the ListenBrainz endpoints.
 
 `apps/web` allows `effect/ui` in all of `src/`, because every `effect/ui` module
 is unstable. It allows `effect/rpc` and `effect/http` in `src/platform/**/*.ts`

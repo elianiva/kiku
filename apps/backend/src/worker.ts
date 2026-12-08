@@ -1,7 +1,41 @@
 import * as Sentry from '@sentry/cloudflare'
-import { handler, type Env } from './handler.ts'
+import { Schema } from 'effect'
+import { handlerFor } from './handler.ts'
 
-export type { Env }
+/**
+ * The bindings the stack gives the API Worker. Sentry is optional: without a DSN
+ * the SDK stays off and the Worker still serves the contract.
+ */
+export type Env = Readonly<{
+  DB: D1Database
+  OWNER_NAME: string
+  OWNER_EMAIL: string
+  SENTRY_DSN?: string
+  SENTRY_RELEASE?: string
+}>
+
+/** A missing owner fails every request loudly instead of serving a nameless library. */
+const OwnerConfig = Schema.Struct({
+  OWNER_NAME: Schema.NonEmptyString,
+  OWNER_EMAIL: Schema.NonEmptyString,
+})
+
+let built: Readonly<{ env: Env; handler: ReturnType<typeof handlerFor> }> | undefined
+
+/** The handler lives as long as the isolate, and is rebuilt only when the bindings change. */
+const handlerOf = (env: Env) => {
+  if (built?.env !== env) {
+    const config = Schema.decodeSync(OwnerConfig)(env)
+    built = {
+      env,
+      handler: handlerFor({
+        db: env.DB,
+        owner: { userName: config.OWNER_NAME, email: config.OWNER_EMAIL },
+      }),
+    }
+  }
+  return built.handler
+}
 
 export default Sentry.withSentry(
   (env: Env) => ({
@@ -15,6 +49,6 @@ export default Sentry.withSentry(
   {
     // The incoming request carries the browser's trace headers. The service binding passes the
     // same headers on, so one trace covers the browser, the website Worker, and the API Worker.
-    fetch: (request: Request) => handler.handler(request),
+    fetch: (request: Request, env: Env) => handlerOf(env).handler(request),
   },
 )

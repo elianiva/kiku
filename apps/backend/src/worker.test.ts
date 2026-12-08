@@ -7,9 +7,13 @@ import * as HttpRouter from 'effect/http/HttpRouter'
 import { Rpc, RpcClient, RpcGroup, RpcSerialization, RpcServer } from 'effect/rpc'
 import { expect, test } from 'vitest'
 import { Api, ApiError, RPC_PATH, SystemRpc } from '@kiku/rpc'
-import { handler, handlerFor } from './handler.ts'
+import { handlerFor } from './handler.ts'
+import { sqliteD1 } from './platform/sqlite-d1.ts'
 
 const url = `http://api.test${RPC_PATH}`
+
+const owner = { userName: 'elianiva', email: 'owner@example.com' }
+const handler = handlerFor({ db: sqliteD1(), owner })
 
 type WebHandler = Readonly<{
   handler: (request: Request) => Promise<Response>
@@ -63,7 +67,7 @@ test('the composition root replaces one context with a fake handler layer', asyn
   )
 
   const response = await run(
-    handlerFor({ system: fakeSystem }),
+    handlerFor({ db: sqliteD1(), owner, system: fakeSystem }),
     Effect.gen(function* () {
       const client = yield* RpcClient.make(Api)
       return yield* client.systemStatusGet()

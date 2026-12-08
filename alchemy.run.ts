@@ -83,6 +83,16 @@ export default Alchemy.Stack(
   'kiku',
   { providers: Cloudflare.providers(), state },
   Effect.gen(function* () {
+    const dev = yield* Alchemy.ALCHEMY_DEV.pipe(Effect.orDie)
+
+    // Kiku serves one person. OWNER_NAME is the ListenBrainz user name in API
+    // paths; OWNER_EMAIL is the Cloudflare Access identity that manages tokens.
+    const ownerName = process.env.OWNER_NAME || (dev ? 'kiku' : undefined)
+    const ownerEmail = process.env.OWNER_EMAIL || (dev ? 'owner@localhost' : undefined)
+    if (ownerName === undefined || ownerEmail === undefined) {
+      return yield* Effect.die(new Error('Set OWNER_NAME and OWNER_EMAIL before you deploy.'))
+    }
+
     // Listens and scrobbler tokens. Alchemy applies new migrations on deploy.
     const Database = Cloudflare.D1.Database('Database', {
       migrations: './apps/backend/migrations',
@@ -92,7 +102,7 @@ export default Alchemy.Stack(
       main: './apps/backend/src/worker.ts',
       // A stable local URL for the service binding. The website takes 5173.
       dev: { port: 1337 },
-      env: { DB: Database, ...sentryEnv },
+      env: { DB: Database, OWNER_NAME: ownerName, OWNER_EMAIL: ownerEmail, ...sentryEnv },
       ...apiBuild,
       compatibility,
       observability,

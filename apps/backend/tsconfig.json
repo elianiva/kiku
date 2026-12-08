@@ -7,9 +7,21 @@
         "name": "@effect/language-service",
         "overrides": [
           {
-            "include": ["src/handler.ts", "src/worker.ts", "src/worker.test.ts"],
+            "include": [
+              "src/handler.ts",
+              "src/worker.ts",
+              "src/worker.test.ts",
+              "src/listenbrainz-http.ts",
+              "src/listenbrainz-http.test.ts"
+            ],
             "options": {
-              "allowedUnstableApis": ["effect/rpc", "effect/http", "effect/ErrorReporter"]
+              "allowedUnstableApis": [
+                "effect/rpc",
+                "effect/http",
+                "effect/ErrorReporter",
+                "effect/http-api",
+                "@effect/sql-d1"
+              ]
             }
           },
           {

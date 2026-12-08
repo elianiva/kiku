@@ -41,8 +41,12 @@ export class ListTokens extends Query.Service<ListTokens>()('kiku/ListTokens', {
 const user = (userName: string) => `/user/${encodeURIComponent(userName)}`
 const stats = (userName: string) => `/stats/user/${encodeURIComponent(userName)}`
 
+/** Listens per page of the recent listens table. */
+export const PAGE_SIZE = 20
+
+/** `before` is the exclusive `max_ts` cursor; `null` asks for the newest listens. */
 export class RecentListens extends Query.Service<RecentListens>()('kiku/RecentListens', {
-  args: { userName: Schema.String },
+  args: { userName: Schema.String, before: Schema.NullOr(Schema.Int), count: Schema.Int },
   success: ListenBrainz.Listens,
   error: ApiError,
   staleTime: '30 seconds',
@@ -50,8 +54,11 @@ export class RecentListens extends Query.Service<RecentListens>()('kiku/RecentLi
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* ListenBrainzClient
-      return ({ userName }) =>
-        client.get(`${user(userName)}/listens`, ListenBrainz.Listens, { count: 12 })
+      return ({ userName, before, count }) =>
+        client.get(`${user(userName)}/listens`, ListenBrainz.Listens, {
+          count,
+          ...(before === null ? {} : { max_ts: before }),
+        })
     }),
   )
 }

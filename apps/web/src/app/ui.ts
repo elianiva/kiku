@@ -150,14 +150,63 @@ export const styles = {
     alignItems: 'flex-end',
     gap: '3px',
     h: '48',
+    mt: '4',
   }),
   column: css({
+    position: 'relative',
     display: 'flex',
     alignItems: 'flex-end',
     flex: '1',
     h: 'full',
     minW: '0',
-    _hover: { '& > div': { bg: 'var(--tone)' } },
+    cursor: 'default',
+    _hover: {
+      '& > [data-bar]': { bg: 'var(--tone)' },
+      '& > [data-tip]': { opacity: '1', transform: 'translateY(-6px)' },
+    },
+  }),
+  tip: css({
+    position: 'absolute',
+    zIndex: '1',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '0.5',
+    px: '2.5',
+    py: '1.5',
+    borderRadius: '8px',
+    bg: 'ink',
+    color: 'white',
+    fontSize: '0.75rem',
+    whiteSpace: 'nowrap',
+    opacity: '0',
+    pointerEvents: 'none',
+    transition: 'opacity 100ms ease, transform 100ms ease',
+    '& b': { fontFamily: 'mono', fontWeight: 'medium', fontVariantNumeric: 'tabular-nums' },
+  }),
+  gridline: css({
+    position: 'absolute',
+    insetX: '0',
+    borderTop: '1px solid {colors.line}',
+    pointerEvents: 'none',
+  }),
+  gridLabel: css({
+    ...mono,
+    position: 'absolute',
+    right: '0',
+    bottom: '1',
+    px: '1',
+    color: 'faint',
+    fontSize: '0.62rem',
+    bg: 'var(--cell, {colors.paper})',
+  }),
+  summary: css({
+    ...mono,
+    display: 'flex',
+    flexWrap: 'wrap',
+    gap: '4',
+    color: 'muted',
+    fontSize: '0.72rem',
+    '& b': { color: 'ink', fontWeight: 'medium' },
   }),
   bar: css({
     w: 'full',
@@ -253,20 +302,28 @@ export const styles = {
     boxShadow: '0 6px 18px -6px var(--soft)',
   }),
 
-  table: css({ display: 'flex', flexDirection: 'column' }),
+  table: css({
+    display: 'grid',
+    gridTemplateColumns: { base: '1fr', md: 'repeat(2, minmax(0, 1fr))' },
+    gridAutoFlow: { md: 'column' },
+    gridTemplateRows: { md: 'repeat(10, auto)' },
+    columnGap: '6',
+  }),
   row: css({
     display: 'grid',
-    gridTemplateColumns: {
-      base: '1.75rem minmax(0, 1fr) 3.5rem',
-      md: '1.75rem minmax(0, 1.4fr) minmax(0, 1fr) 4rem',
-    },
+    gridTemplateColumns: '1.75rem minmax(0, 1fr) 3rem',
     alignItems: 'center',
     gap: '3',
-    py: '2.5',
-    borderTop: '1px dashed {colors.line}',
+    py: '2',
+    px: '1.5',
+    mx: '-1.5',
+    borderRadius: '6px',
+    borderBottom: '1px dashed {colors.line}',
     fontSize: '0.85rem',
-    _first: { borderTop: 'none', pt: '0' },
+    transition: 'background 100ms ease',
+    _hover: { bg: 'var(--wash)' },
   }),
+  pager: css({ display: 'flex', alignItems: 'center', gap: '1' }),
   album: css({ display: { base: 'none', md: 'block' }, color: 'muted', fontSize: '0.8rem' }),
   when: css({ ...mono, color: 'faint', fontSize: '0.72rem', textAlign: 'right' }),
 
@@ -327,6 +384,11 @@ export const styles = {
     fontSize: '0.75rem',
     cursor: 'pointer',
     _hover: { bg: 'var(--wash)', color: 'var(--tone)' },
+    _disabled: {
+      opacity: '0.4',
+      cursor: 'not-allowed',
+      _hover: { bg: 'transparent', color: 'muted' },
+    },
     _focusVisible: focus,
   }),
   notice: css({
@@ -421,11 +483,22 @@ export const Equalizer = <M>(h: Html.H<M>) =>
       ),
     )
 
-/** Listens per bucket as bars, with a dashed line at the average. */
+/** Where a bar's tooltip sits, so the first and last bars keep it inside the chart. */
+const tipPlace = (index: number, length: number) =>
+  index < 3
+    ? { left: '0' }
+    : index >= length - 3
+      ? { right: '0' }
+      : { left: '50%', marginLeft: '-3.5rem' }
+
+/**
+ * Listens per bucket as bars, with gridlines at the peak and half of it, a
+ * dashed line at the average, and a tooltip per bar with its share of the range.
+ */
 export const ActivityChart = <M>(h: Html.H<M>, buckets: ReadonlyArray<Bucket>) => {
   const peak = Math.max(1, ...buckets.map((bucket) => bucket.listen_count))
-  const average =
-    buckets.reduce((sum, bucket) => sum + bucket.listen_count, 0) / Math.max(1, buckets.length)
+  const total = buckets.reduce((sum, bucket) => sum + bucket.listen_count, 0)
+  const average = total / Math.max(1, buckets.length)
   const middle = buckets[Math.floor(buckets.length / 2)]
   return h.div.class(css({ display: 'flex', flexDirection: 'column', gap: '2' })).children(
     h.div
@@ -433,15 +506,39 @@ export const ActivityChart = <M>(h: Html.H<M>, buckets: ReadonlyArray<Bucket>) =
       .attr('role', 'img')
       .attr('aria-label', `Listens over time, up to ${formatCount(peak)} in one period`)
       .children(
-        buckets.map((bucket) =>
+        [1, 0.5].map((share) =>
           h.div
-            .key(String(bucket.from_ts))
-            .class(styles.column)
-            .attr('title', `${bucketLabel(bucket)}: ${formatCount(bucket.listen_count)} listens`)
+            .key(`grid-${share}`)
+            .class(styles.gridline)
+            .style({ bottom: `${share * 100}%` })
             .children(
-              h.div.class(styles.bar).style({ height: `${(bucket.listen_count / peak) * 100}%` }),
+              h.span.class(styles.gridLabel).children(formatCount(Math.round(peak * share))),
             ),
         ),
+        buckets.map((bucket, index) => {
+          const height = (bucket.listen_count / peak) * 100
+          return h.div
+            .key(String(bucket.from_ts))
+            .class(styles.column)
+            .children(
+              h.div
+                .class(styles.bar)
+                .attr('data-bar', '')
+                .style({ height: `${height}%` }),
+              h.div
+                .class(styles.tip)
+                .attr('data-tip', '')
+                .attr('aria-hidden', 'true')
+                .style({ bottom: `${height}%`, ...tipPlace(index, buckets.length) })
+                .children(
+                  h.span.children(bucketLabel(bucket)),
+                  h.span.children(
+                    h.b.children(formatCount(bucket.listen_count)),
+                    ` listens · ${total === 0 ? 0 : Math.round((bucket.listen_count / total) * 100)}%`,
+                  ),
+                ),
+            )
+        }),
         h.div.class(styles.average).style({ bottom: `${(average / peak) * 100}%` }),
       ),
     h.div

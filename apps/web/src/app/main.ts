@@ -8,6 +8,7 @@ import {
   Activity,
   GetOwner,
   ListTokens,
+  PAGE_SIZE,
   PlayingNow,
   QueriesLive,
   Range,
@@ -40,6 +41,8 @@ export const Message = UiSchema.TaggedEnum({
   FailedCommand: { reason: Schema.String },
   ClickedRevoke: { id: Schema.String },
   SucceededRevokeToken: {},
+  ClickedOlder: { before: Schema.Int },
+  ClickedNewer: {},
 })
 export type Message = typeof Message.Type
 
@@ -110,8 +113,33 @@ const userArgs = ($: {
 }) =>
   AsyncResult.isSuccess($.queries.owner) ? { userName: $.queries.owner.value.userName } : undefined
 
+type OwnerQuery = {
+  readonly owner: AsyncResult.AsyncResult<{ readonly userName: string }, unknown>
+}
+
+/** The page of recent listens the cursor stack points at. */
+const listensArgs = ($: {
+  readonly model: { readonly pages: ReadonlyArray<number> }
+  readonly queries: OwnerQuery
+}) =>
+  AsyncResult.isSuccess($.queries.owner)
+    ? {
+        userName: $.queries.owner.value.userName,
+        before: $.model.pages.at(-1) ?? null,
+        count: PAGE_SIZE,
+      }
+    : undefined
+
+/** The newest listen, for the last played cell, whatever page the table shows. */
+const latestArgs = ($: { readonly queries: OwnerQuery }) =>
+  AsyncResult.isSuccess($.queries.owner)
+    ? { userName: $.queries.owner.value.userName, before: null, count: 1 }
+    : undefined
+
 const Model = Schema.Struct({
   range: Range,
+  /** `max_ts` cursors of the pages before this one; empty on the newest page. */
+  pages: Schema.Array(Schema.Int),
   label: Schema.String,
   created: Schema.NullOr(Schema.Struct({ label: Schema.String, token: Schema.String })),
   error: Schema.NullOr(Schema.String),
@@ -126,7 +154,8 @@ const MainDef = Html.component({
     owner: { query: GetOwner, args: () => ({}) },
     tokens: { query: ListTokens, args: () => ({}) },
     playing: { query: PlayingNow, args: userArgs },
-    listens: { query: RecentListens, args: userArgs },
+    listens: { query: RecentListens, args: listensArgs },
+    latest: { query: RecentListens, args: latestArgs },
     activity: { query: Activity, args: statsArgs },
     artists: { query: TopArtists, args: statsArgs },
     releases: { query: TopReleases, args: statsArgs },
@@ -248,7 +277,24 @@ const activityCell = MainDef.fragment((h) =>
   h.section
     .class(classes(styles.cell, styles.chartCell, styles.mmj, waiting(h.queries.activity)))
     .children(
-      h.h2.class(styles.label).children('Activity'),
+      h.div.class(styles.head).children(
+        h.h2.class(styles.label).children('Activity'),
+        AsyncResult.isSuccess(h.queries.activity) &&
+          (() => {
+            const buckets = h.queries.activity.value.payload.listening_activity
+            const total = totalOf(h.queries.activity.value)
+            const active = buckets.filter((bucket) => bucket.listen_count > 0).length
+            return h.p
+              .class(styles.summary)
+              .children(
+                h.span.children(
+                  h.b.children(formatAverage(total / Math.max(1, buckets.length))),
+                  ' avg',
+                ),
+                h.span.children(h.b.children(`${active}/${buckets.length}`), ' active'),
+              )
+          })(),
+      ),
       AsyncResult.match(h.queries.activity, {
         onInitial: () => h.div.class(styles.chart),
         onFailure: () => h.p.class(styles.alert).children('Could not load the activity.'),
@@ -261,8 +307,8 @@ const nowCell = MainDef.fragment((h) => {
   const playing = AsyncResult.isSuccess(h.queries.playing)
     ? h.queries.playing.value.payload.listens[0]
     : undefined
-  const last = AsyncResult.isSuccess(h.queries.listens)
-    ? h.queries.listens.value.payload.listens[0]
+  const last = AsyncResult.isSuccess(h.queries.latest)
+    ? h.queries.latest.value.payload.listens[0]
     : undefined
   const track = playing?.track_metadata ?? last?.track_metadata
   return h.section
@@ -361,49 +407,78 @@ const tops = MainDef.fragment((h) => {
   ]
 })
 
-const recent = MainDef.fragment((h) =>
-  h.section.class(classes(styles.cell, styles.recentCell, styles.vbs)).children(
-    h.h2.class(styles.label).children('Recent listens'),
-    AsyncResult.match(h.queries.listens, {
-      onInitial: () => null,
-      onFailure: () => h.p.class(styles.alert).children('Could not load the listens.'),
-      onSuccess: ({ value }) =>
-        value.payload.listens.length === 0
-          ? h.p.class(styles.muted).children('No listens yet.')
-          : h.ul.class(styles.table).children(
-              value.payload.listens.map((listen) =>
-                h.li
-                  .key(
-                    `${listen.listened_at}:${listen.track_metadata.artist_name}:${listen.track_metadata.track_name}`,
-                  )
-                  .class(styles.row)
-                  .children(
-                    Cover(
-                      h,
-                      listen.track_metadata.cover_url,
-                      listen.track_metadata.release_name ?? listen.track_metadata.track_name,
-                    ),
-                    h.div
-                      .class(styles.grow)
-                      .children(
-                        h.p.class(styles.ellipsis).children(listen.track_metadata.track_name),
-                        h.p
-                          .class(classes(styles.detail, styles.ellipsis))
-                          .children(listen.track_metadata.artist_name),
+const recent = MainDef.fragment((h, pages: ReadonlyArray<number>) => {
+  const listens = AsyncResult.isSuccess(h.queries.listens)
+    ? h.queries.listens.value.payload
+    : undefined
+  const last = listens?.listens.at(-1)
+  // A full page whose last listen is not the oldest one has more after it.
+  const hasOlder =
+    listens !== undefined &&
+    last !== undefined &&
+    listens.listens.length === PAGE_SIZE &&
+    (listens.oldest_listen_ts === null || last.listened_at > listens.oldest_listen_ts)
+  return h.section
+    .class(classes(styles.cell, styles.recentCell, styles.vbs, waiting(h.queries.listens)))
+    .children(
+      h.div.class(styles.head).children(
+        h.h2.class(styles.label).children('Recent listens'),
+        h.div.class(styles.pager).children(
+          h.span.class(styles.aside).children(`Page ${pages.length + 1}`),
+          h.button
+            .class(styles.secondary)
+            .attr('type', 'button')
+            .disabled(pages.length === 0)
+            .on('click', Message.ClickedNewer())
+            .children('← Newer'),
+          h.button
+            .class(styles.secondary)
+            .attr('type', 'button')
+            .disabled(!hasOlder)
+            .on('click', Message.ClickedOlder({ before: last?.listened_at ?? 0 }))
+            .children('Older →'),
+        ),
+      ),
+      AsyncResult.match(h.queries.listens, {
+        onInitial: () => null,
+        onFailure: () => h.p.class(styles.alert).children('Could not load the listens.'),
+        onSuccess: ({ value }) =>
+          value.payload.listens.length === 0
+            ? h.p.class(styles.muted).children('No listens yet.')
+            : h.ul.class(styles.table).children(
+                value.payload.listens.map((listen) =>
+                  h.li
+                    .key(
+                      `${listen.listened_at}:${listen.track_metadata.artist_name}:${listen.track_metadata.track_name}`,
+                    )
+                    .class(styles.row)
+                    .attr(
+                      'title',
+                      [listen.track_metadata.release_name, formatWhen(listen.listened_at)]
+                        .filter((part) => part !== null)
+                        .join(' · '),
+                    )
+                    .children(
+                      Cover(
+                        h,
+                        listen.track_metadata.cover_url,
+                        listen.track_metadata.release_name ?? listen.track_metadata.track_name,
                       ),
-                    h.p
-                      .class(classes(styles.album, styles.ellipsis))
-                      .children(listen.track_metadata.release_name ?? ''),
-                    h.p
-                      .class(styles.when)
-                      .attr('title', formatWhen(listen.listened_at))
-                      .children(formatAgo(listen.listened_at, nowSeconds())),
-                  ),
+                      h.div
+                        .class(styles.grow)
+                        .children(
+                          h.p.class(styles.ellipsis).children(listen.track_metadata.track_name),
+                          h.p
+                            .class(classes(styles.detail, styles.ellipsis))
+                            .children(listen.track_metadata.artist_name),
+                        ),
+                      h.p.class(styles.when).children(formatAgo(listen.listened_at, nowSeconds())),
+                    ),
+                ),
               ),
-            ),
-    }),
-  ),
-)
+      }),
+    )
+})
 
 const setup = MainDef.fragment((h, model: typeof Model.Type) =>
   h.section.class(classes(styles.cell, styles.setupCell, styles.mmj)).children(
@@ -487,7 +562,7 @@ const setup = MainDef.fragment((h, model: typeof Model.Type) =>
 
 /** The owner's page: listening stats, recent listens, and scrobbler setup. */
 export const Main = MainDef.make({
-  init: () => ({ range: 'month' as const, label: '', created: null, error: null }),
+  init: () => ({ range: 'month' as const, pages: [], label: '', created: null, error: null }),
   update: {
     SelectedRange: ($, { range }) => $.evolve({ range }),
     UpdatedLabel: ($, { label }) => $.evolve({ label }),
@@ -501,6 +576,8 @@ export const Main = MainDef.make({
     ClickedRevoke: ($, { id }) =>
       $.evolve({ error: null, created: null }).run(RevokeToken.make({ id })),
     SucceededRevokeToken: ($) => $.model,
+    ClickedOlder: ($, { before }) => $.evolve({ pages: [...$.model.pages, before] }),
+    ClickedNewer: ($) => $.evolve({ pages: $.model.pages.slice(0, -1) }),
   },
   head: () => [Head.title('Kiku')],
   view: (h, model) =>
@@ -516,7 +593,14 @@ export const Main = MainDef.make({
                   .class(classes(styles.cell, styles.alert))
                   .attr('role', 'alert')
                   .children('Sign in with Cloudflare Access as the owner.')
-              : [...kpis(h), activityCell(h), nowCell(h), ...tops(h), recent(h), setup(h, model)],
+              : [
+                  ...kpis(h),
+                  activityCell(h),
+                  nowCell(h),
+                  ...tops(h),
+                  recent(h, model.pages),
+                  setup(h, model),
+                ],
           ),
       ),
 }).pipe(Component.provide(Layer.mergeAll(QueriesLive, CreateToken.layer, RevokeToken.layer)))

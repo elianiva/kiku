@@ -10,6 +10,7 @@ test('a created token shows once and clears the label', () => {
 
   expect(story.model).toEqual({
     range: 'month',
+    pages: [],
     label: '',
     created: { label: 'Pano Scrobbler', token: 'secret' },
     error: null,
@@ -25,4 +26,17 @@ test('revoking a token hides the token shown after creation', () => {
     .expectHas(RevokeToken.make({ id: 'token-id' }))
 
   expect(story.model.created).toBeNull()
+})
+
+test('older and newer walk the listen pages back to the newest one', () => {
+  const story = Story.start(Main, {}).keepPending('owner').keepPending('tokens')
+
+  story.send(Message.ClickedOlder({ before: 300 }))
+  story.send(Message.ClickedOlder({ before: 200 }))
+  expect(story.model.pages).toEqual([300, 200])
+
+  story.send(Message.ClickedNewer())
+  story.send(Message.ClickedNewer())
+  story.send(Message.ClickedNewer())
+  expect(story.model.pages).toEqual([])
 })

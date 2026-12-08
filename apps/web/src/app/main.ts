@@ -129,7 +129,9 @@ const statValue = <A>(result: AsyncResult.AsyncResult<A, unknown>, read: (value:
 const header = MainDef.fragment((h) =>
   h.header.class(styles.header).children(
     h.div.class(styles.headerInner).children(
-      h.span.class(styles.brand).children(h.span.class(styles.accent).children('K'), 'iku'),
+      h.span
+        .class(styles.brand)
+        .children(h.img.class(styles.logo).attrs({ src: '/kiku.svg', alt: '' }), 'Kiku'),
       AsyncResult.isSuccess(h.queries.owner) && [
         h.span.class(styles.slash).attr('aria-hidden', 'true').children('/'),
         h.span.class(styles.user).children(h.queries.owner.value.userName),
@@ -158,7 +160,7 @@ const overview = MainDef.fragment((h, range: Range) => {
   const waiting = (result: { readonly waiting: boolean }) => (result.waiting ? styles.waiting : '')
   const cell = (...extra: ReadonlyArray<string>) => [styles.cell, ...extra].join(' ')
   return h.section.class([styles.frame, styles.cols3].join(' ')).children(
-    h.div.class(cell(styles.hero, waiting(activity))).children(
+    h.div.class(cell(styles.hero, styles.vbs, waiting(activity))).children(
       h.div.class(styles.heroTop).children(
         h.h1.class(styles.label).children('Listens'),
         h.div
@@ -185,7 +187,7 @@ const overview = MainDef.fragment((h, range: Range) => {
           ),
         ),
     ),
-    h.div.class(cell(waiting(artists))).children(
+    h.div.class(cell(styles.miku, styles.tinted, waiting(artists))).children(
       h.h2.class(styles.label).children('Totals'),
       h.dl.class(styles.facts).children(
         [
@@ -202,8 +204,9 @@ const overview = MainDef.fragment((h, range: Range) => {
             ),
         ),
       ),
+      h.img.class(styles.mascot).attrs({ src: '/kiku.svg', alt: '' }),
     ),
-    h.div.class(cell(styles.wide, waiting(activity))).children(
+    h.div.class(cell(styles.wide, styles.mmj, waiting(activity))).children(
       h.h2.class(styles.label).children('Activity'),
       AsyncResult.match(activity, {
         onInitial: () => h.div.class(styles.chart),
@@ -211,7 +214,7 @@ const overview = MainDef.fragment((h, range: Range) => {
         onSuccess: ({ value }) => ActivityChart(h, value.payload.listening_activity),
       }),
     ),
-    h.div.class(cell(waiting(artists))).children(
+    h.div.class(cell(styles.leo, waiting(artists))).children(
       h.h2.class(styles.label).children('Top artists'),
       AsyncResult.match(artists, {
         onInitial: () => null,
@@ -227,7 +230,7 @@ const overview = MainDef.fragment((h, range: Range) => {
           ),
       }),
     ),
-    h.div.class(cell(waiting(releases))).children(
+    h.div.class(cell(styles.wxs, waiting(releases))).children(
       h.h2.class(styles.label).children('Top albums'),
       AsyncResult.match(releases, {
         onInitial: () => null,
@@ -243,7 +246,7 @@ const overview = MainDef.fragment((h, range: Range) => {
           ),
       }),
     ),
-    h.div.class(cell(waiting(recordings))).children(
+    h.div.class(cell(styles.n25, waiting(recordings))).children(
       h.h2.class(styles.label).children('Top tracks'),
       AsyncResult.match(recordings, {
         onInitial: () => null,
@@ -264,7 +267,7 @@ const overview = MainDef.fragment((h, range: Range) => {
 
 const recent = MainDef.fragment((h) =>
   h.section.class(styles.frame).children(
-    h.div.class(styles.cell).children(
+    h.div.class([styles.cell, styles.miku].join(' ')).children(
       h.h2.class(styles.label).children('Recent listens'),
       AsyncResult.match(h.queries.listens, {
         onInitial: () => null,
@@ -303,7 +306,7 @@ const recent = MainDef.fragment((h) =>
 const settings = MainDef.fragment((h, model: typeof Model.Type) =>
   h.div.class([styles.frame, styles.cols2].join(' ')).children(
     h.section
-      .class(styles.cell)
+      .class([styles.cell, styles.mmj].join(' '))
       .children(
         h.h2.class(styles.label).children('Scrobbler'),
         h.div
@@ -322,7 +325,7 @@ const settings = MainDef.fragment((h, model: typeof Model.Type) =>
               h.code.class(styles.code).children(h.queries.owner.value.userName),
             ),
       ),
-    h.section.class(styles.cell).children(
+    h.section.class([styles.cell, styles.vbs].join(' ')).children(
       h.h2.class(styles.label).children('Tokens'),
       h.form
         .class(styles.form)

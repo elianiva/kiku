@@ -42,6 +42,8 @@ export const ReleaseCount = Schema.Struct({
   releaseName: Schema.String,
   releaseMbid: Schema.NullOr(Schema.String),
   knownCover: Schema.NullOr(Schema.String),
+  /** The owner's album page for the release. */
+  pageUrl: Schema.NullOr(Schema.String),
 })
 export type ReleaseCount = typeof ReleaseCount.Type
 
@@ -74,13 +76,17 @@ export type Page = Readonly<{ count: number; offset: number }>
 /** The owner's cover for one release. `url: null` removes it. */
 export type Cover = Release & Readonly<{ url: string | null }>
 
+/** The owner's release MBID and album page for one release. Both `null` removes the entry. */
+export type ReleaseInfo = Release & Readonly<{ releaseMbid: string | null; pageUrl: string | null }>
+
 /** A finished search for a release's cover. `url: null` means it found nothing. */
 export type Lookup = Release & Readonly<{ url: string | null; at: number }>
 
 type Op<A> = Effect.Effect<A, never, RuntimeContext>
 
 /**
- * Where the library lives outside the model. The `ListenLog` and `CoverLog`
+ * Where the library lives outside the model. The owner's release MBID wins
+ * over the one in the listens on every read, while the listens keep theirs. The `ListenLog` and `CoverLog`
  * projections write through this port, and the queries read through it, so a
  * story runs both against memory and the server against D1. Writes are
  * idempotent: a projection that runs again changes nothing. Every method needs
@@ -95,6 +101,7 @@ export class LibraryStore extends Context.Service<
       listens: ReadonlyArray<Readonly<{ listen: Listen; insertedAt: number }>>,
     ) => Op<void>
     readonly setCover: (cover: Cover) => Op<void>
+    readonly setRelease: (release: ReleaseInfo) => Op<void>
     readonly saveLookup: (lookup: Lookup) => Op<void>
     readonly listens: (query: ListenQuery) => Op<ReadonlyArray<StoredListen>>
     readonly summary: Op<ListenSummary>
@@ -134,9 +141,14 @@ const memoryLibrary = () => {
   const listens = new Map<string, StoredListen>()
   const covers = new Map<string, string>()
   const lookups = new Map<string, Lookup>()
+  const infos = new Map<string, ReleaseInfo>()
 
   const knownCover = (release: Release) =>
     covers.get(releaseId(release)) ?? lookups.get(releaseId(release))?.url ?? null
+  /** The owner's release MBID, else the greatest one the listens carry. */
+  const mbidOf = (release: Release | null, group: ReadonlyArray<StoredListen>) =>
+    (release === null ? undefined : infos.get(releaseId(release))?.releaseMbid) ??
+    maxOf(group.map((l) => l.track.releaseMbid))
   const inWindow = (window: Window) =>
     [...listens.values()].filter((l) => l.listenedAt >= window.from && l.listenedAt <= window.to)
   const groups = <K extends string>(
@@ -176,8 +188,7 @@ const memoryLibrary = () => {
       )
   const withoutCover = () =>
     releases([...listens.values()]).filter(
-      ({ release, group }) =>
-        maxOf(group.map((l) => l.track.releaseMbid)) === null && knownCover(release) === null,
+      ({ release, group }) => mbidOf(release, group) === null && knownCover(release) === null,
     )
 
   return Layer.succeed(LibraryStore, {
@@ -194,6 +205,11 @@ const memoryLibrary = () => {
         if (cover.url === null) covers.delete(releaseId(cover))
         else covers.set(releaseId(cover), cover.url)
       }),
+    setRelease: (info) =>
+      Effect.sync(() => {
+        if (info.releaseMbid === null && info.pageUrl === null) infos.delete(releaseId(info))
+        else infos.set(releaseId(info), info)
+      }),
     saveLookup: (lookup) => Effect.sync(() => void lookups.set(releaseId(lookup), lookup)),
     listens: ({ after, before, count }) =>
       Effect.sync(() => {
@@ -202,13 +218,17 @@ const memoryLibrary = () => {
           after !== undefined
             ? all.filter((l) => l.listenedAt > after).slice(-count)
             : all.filter((l) => l.listenedAt < (before ?? Number.MAX_SAFE_INTEGER)).slice(0, count)
-        return chosen.map((l) => ({
-          ...l,
-          knownCover:
+        return chosen.map((l) => {
+          const release =
             l.track.releaseName === null
               ? null
-              : knownCover({ artistName: l.track.artistName, releaseName: l.track.releaseName }),
-        }))
+              : { artistName: l.track.artistName, releaseName: l.track.releaseName }
+          return {
+            ...l,
+            track: { ...l.track, releaseMbid: mbidOf(release, [l]) },
+            knownCover: release === null ? null : knownCover(release),
+          }
+        })
       }),
     summary: Effect.sync(() => {
       const times = [...listens.values()].map((l) => l.listenedAt)
@@ -236,10 +256,11 @@ const memoryLibrary = () => {
         page(
           releases(inWindow(window)).map(({ release, group }) => ({
             ...release,
-            releaseMbid: maxOf(group.map((l) => l.track.releaseMbid)),
+            releaseMbid: mbidOf(release, group),
             artistMbids: knownMbids(group.map((l) => l.track.artistMbids)),
             listenCount: group.length,
             knownCover: knownCover(release),
+            pageUrl: infos.get(releaseId(release))?.pageUrl ?? null,
           })),
           p,
         ),
@@ -251,15 +272,16 @@ const memoryLibrary = () => {
             .map((group) => {
               const releaseName = maxOf(group.map((l) => l.track.releaseName))
               const artistName = group[0]!.track.artistName
+              const release = releaseName === null ? null : { artistName, releaseName }
               return {
                 trackName: group[0]!.track.trackName,
                 recordingMbid: maxOf(group.map((l) => l.track.recordingMbid)),
                 releaseName,
-                releaseMbid: maxOf(group.map((l) => l.track.releaseMbid)),
+                releaseMbid: mbidOf(release, group),
                 artistName,
                 artistMbids: knownMbids(group.map((l) => l.track.artistMbids)),
                 listenCount: group.length,
-                knownCover: releaseName === null ? null : knownCover({ artistName, releaseName }),
+                knownCover: release === null ? null : knownCover(release),
               }
             })
             .sort(

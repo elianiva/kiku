@@ -244,6 +244,7 @@ test('an import across days feeds the stats endpoints, and other user names are 
       artist_mbids: [],
       listen_count: 2,
       cover_url: null,
+      page_url: null,
     },
     {
       release_name: 'Release',
@@ -252,6 +253,7 @@ test('an import across days feeds the stats endpoints, and other user names are 
       artist_mbids: [],
       listen_count: 1,
       cover_url: null,
+      page_url: null,
     },
   ])
   expect(await call('/user/someone-else/listens')).toEqual({
@@ -412,4 +414,73 @@ test('a cover lookup searches each release once and never overrides the owner', 
   await expect
     .poll(async () => (await releaseCovers())['A/Found'], { timeout: 5000, interval: 20 })
     .toBe('https://img.test/a.png')
+})
+
+test('the owner backfills release MBIDs, album pages, and covers in one call', async () => {
+  const mbid = '0E1C9F5A-5A3D-4B4B-9B7E-3C2D1A0F9E8D'
+  await submit({
+    listen_type: 'import',
+    payload: [onRelease(10, 'A', 'Tagged'), onRelease(11, 'B', 'Mine'), onRelease(12, 'C', 'Bare')],
+  })
+  const auth = { headers: { Authorization: `Token ${token}` } }
+  await settled('/kiku/covers/missing', auth).toMatchObject({ payload: { total: 3 } })
+
+  // Two updates for A/Tagged merge: the page from the first, the MBID from the second.
+  expect(
+    await post('/kiku/releases', {
+      releases: [
+        { artist_name: 'A', release_name: 'Tagged', page_url: 'https://music.test/a' },
+        { artist_name: 'A', release_name: 'Tagged', release_mbid: mbid },
+        { artist_name: 'B', release_name: 'Mine', cover_url: 'https://img.test/b.png' },
+      ],
+    }),
+  ).toEqual({ status: 200, body: { status: 'ok' } })
+
+  const releases = async () =>
+    Object.fromEntries(
+      (await call('/stats/user/elianiva/releases')).body.payload.releases.map(
+        (r: {
+          artist_name: string
+          release_name: string
+          release_mbid: string | null
+          cover_url: string | null
+          page_url: string | null
+        }) => [`${r.artist_name}/${r.release_name}`, [r.release_mbid, r.cover_url, r.page_url]],
+      ),
+    )
+  await expect.poll(releases, { timeout: 5000, interval: 20 }).toEqual({
+    'A/Tagged': [
+      mbid.toLowerCase(),
+      `https://coverartarchive.org/release/${mbid.toLowerCase()}/front-250`,
+      'https://music.test/a',
+    ],
+    'B/Mine': [null, 'https://img.test/b.png', null],
+    'C/Bare': [null, null, null],
+  })
+  expect((await call('/kiku/covers/missing', auth)).body.payload.releases).toEqual([
+    { artist_name: 'C', release_name: 'Bare', listen_count: 1 },
+  ])
+
+  // Clearing the page keeps the MBID.
+  await post('/kiku/releases', {
+    releases: [{ artist_name: 'A', release_name: 'Tagged', page_url: null }],
+  })
+  await expect
+    .poll(async () => (await releases())['A/Tagged'], { timeout: 5000, interval: 20 })
+    .toEqual([
+      mbid.toLowerCase(),
+      `https://coverartarchive.org/release/${mbid.toLowerCase()}/front-250`,
+      null,
+    ])
+
+  for (const bad of [{ release_mbid: 'not-an-mbid' }, { page_url: 'music.test/a' }]) {
+    expect(
+      await post('/kiku/releases', {
+        releases: [{ artist_name: 'A', release_name: 'Tagged', ...bad }],
+      }),
+    ).toMatchObject({ status: 400 })
+  }
+  expect(await post('/kiku/releases', { releases: [] }, 'Token wrong')).toMatchObject({
+    status: 401,
+  })
 })

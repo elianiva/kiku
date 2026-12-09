@@ -1,6 +1,6 @@
 import { scrobbler } from '@kiku/domain/Actor'
 import { knownCoverOf } from '@kiku/domain/Cover/KnownCover.view'
-import { releaseIdOf } from '@kiku/domain/Cover/ReleaseCover.id'
+import { type ReleaseId, releaseIdOf } from '@kiku/domain/Cover/ReleaseCover.id'
 import { CurrentActor } from '@kiku/domain/CurrentActor.context'
 import { MAX_LISTENS } from '@kiku/domain/Library/RecordListens.command'
 import { dayOf } from '@kiku/domain/Library/ListeningDay.id'
@@ -291,6 +291,7 @@ export const ListenBrainzHandlers = HttpApiBuilder.group(
               artist_mbids: item.artistMbids,
               listen_count: item.listenCount,
               cover_url: coverUrl(item.knownCover, item.releaseMbid),
+              page_url: item.pageUrl,
             })),
           },
         }
@@ -368,6 +369,38 @@ export const KikuCoversHandlers = HttpApiBuilder.group(
               })
               .pipe(orDie),
           )
+          return { status: 'ok' as const }
+        }, Effect.scoped),
+        setReleases: Effect.fn(function* ({ payload }) {
+          const kiku = yield* asScrobbler
+          // Later updates for a release fill in or replace the fields of earlier ones.
+          const merged = new Map<ReleaseId, ListenBrainz.ReleaseUpdate>()
+          for (const update of payload.releases) {
+            const id = releaseIdOf({
+              artistName: update.artist_name,
+              releaseName: update.release_name,
+            })
+            merged.set(id, { ...merged.get(id), ...update })
+          }
+          yield* Effect.forEach(merged, ([release, update]) => {
+            const names = {
+              release,
+              artistName: update.artist_name,
+              releaseName: update.release_name,
+            }
+            const info = {
+              ...(update.release_mbid === undefined ? {} : { releaseMbid: update.release_mbid }),
+              ...(update.page_url === undefined ? {} : { pageUrl: update.page_url }),
+            }
+            return Effect.all([
+              Object.keys(info).length === 0
+                ? Effect.void
+                : kiku.SetRelease({ ...names, ...info }).pipe(orDie),
+              update.cover_url === undefined
+                ? Effect.void
+                : kiku.SetCover({ ...names, url: update.cover_url }).pipe(orDie),
+            ])
+          })
           return { status: 'ok' as const }
         }, Effect.scoped),
         missingCovers: Effect.fn(function* ({ query }) {

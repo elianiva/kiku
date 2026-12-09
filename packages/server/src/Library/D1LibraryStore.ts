@@ -37,6 +37,7 @@ const ReleaseRow = Schema.Struct({
   release_name: Schema.String,
   release_mbid: Nullable,
   known_cover: Nullable,
+  page_url: Nullable,
 })
 
 const RecordingRow = Schema.Struct({
@@ -87,9 +88,19 @@ const coverOf = (table: string) => `COALESCE(
       AND cover_lookups.release_name = ${table}.release_name)
 )`
 
+/** A column of the owner's entry in `releases` for the release of the row in `table`. */
+const releaseInfo = (column: 'release_mbid' | 'page_url', table: string) => `(
+  SELECT releases.${column} FROM releases
+  WHERE releases.artist_name = ${table}.artist_name AND releases.release_name = ${table}.release_name
+)`
+/** The owner's release MBID wins over `fallback`, the listens' own. */
+const mbidOf = (table: string, fallback: string) =>
+  `COALESCE(${releaseInfo('release_mbid', table)}, ${fallback})`
+
 const LISTEN_COLUMNS = `
   listened_at, inserted_at, artist_name, track_name, release_name, recording_msid,
-  recording_mbid, release_mbid, artist_mbids, additional_info, ${coverOf('listens')} AS known_cover
+  recording_mbid, ${mbidOf('listens', 'listens.release_mbid')} AS release_mbid, artist_mbids,
+  additional_info, ${coverOf('listens')} AS known_cover
 `
 const BETWEEN = 'listened_at BETWEEN ? AND ?'
 /** Keeps a known ID over an empty list when only some listens carry one. */
@@ -99,7 +110,7 @@ const WITHOUT_COVER = `
   FROM listens
   WHERE release_name IS NOT NULL AND release_name <> ''
   GROUP BY release_name, artist_name
-  HAVING MAX(release_mbid) IS NULL AND ${coverOf('listens')} IS NULL
+  HAVING ${mbidOf('listens', 'MAX(listens.release_mbid)')} IS NULL AND ${coverOf('listens')} IS NULL
 `
 
 /**
@@ -183,6 +194,25 @@ export const libraryOn = (db: Cloudflare.D1.QueryDatabaseClient): LibraryStore['
           )
       ).pipe(Effect.withSpan('LibraryStore.setCover')),
 
+    setRelease: ({ artistName, releaseName, releaseMbid, pageUrl }) =>
+      (releaseMbid === null && pageUrl === null
+        ? run(
+            'DELETE FROM releases WHERE artist_name = ? AND release_name = ?',
+            artistName,
+            releaseName,
+          )
+        : run(
+            `INSERT INTO releases (artist_name, release_name, release_mbid, page_url)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT (artist_name, release_name) DO UPDATE SET
+              release_mbid = excluded.release_mbid, page_url = excluded.page_url`,
+            artistName,
+            releaseName,
+            releaseMbid,
+            pageUrl,
+          )
+      ).pipe(Effect.withSpan('LibraryStore.setRelease')),
+
     saveLookup: ({ artistName, releaseName, url, at }) =>
       run(
         `INSERT INTO cover_lookups (artist_name, release_name, url, looked_up_at) VALUES (?, ?, ?, ?)
@@ -257,9 +287,9 @@ export const libraryOn = (db: Cloudflare.D1.QueryDatabaseClient): LibraryStore['
           ...window(w),
         ),
         items: rows(ReleaseRow)(
-          `SELECT release_name, MAX(release_mbid) AS release_mbid, artist_name,
-            ${KNOWN_MBIDS} AS artist_mbids, COUNT(*) AS listen_count,
-            ${coverOf('listens')} AS known_cover
+          `SELECT release_name, ${mbidOf('listens', 'MAX(listens.release_mbid)')} AS release_mbid,
+            artist_name, ${KNOWN_MBIDS} AS artist_mbids, COUNT(*) AS listen_count,
+            ${coverOf('listens')} AS known_cover, ${releaseInfo('page_url', 'listens')} AS page_url
           FROM listens ${where}
           GROUP BY release_name, artist_name
           ORDER BY listen_count DESC, release_name, artist_name LIMIT ? OFFSET ?`,
@@ -274,6 +304,7 @@ export const libraryOn = (db: Cloudflare.D1.QueryDatabaseClient): LibraryStore['
             releaseName: row.release_name,
             releaseMbid: row.release_mbid,
             knownCover: row.known_cover,
+            pageUrl: row.page_url,
             artistName: row.artist_name,
             artistMbids: row.artist_mbids ?? [],
             listenCount: row.listen_count,
@@ -293,7 +324,9 @@ export const libraryOn = (db: Cloudflare.D1.QueryDatabaseClient): LibraryStore['
           ...window(w),
         ),
         items: rows(RecordingRow)(
-          `SELECT ranked.*, ${coverOf('ranked')} AS known_cover FROM (
+          `SELECT ranked.track_name, ranked.recording_mbid, ranked.release_name,
+            ${mbidOf('ranked', 'ranked.release_mbid')} AS release_mbid, ranked.artist_name,
+            ranked.artist_mbids, ranked.listen_count, ${coverOf('ranked')} AS known_cover FROM (
             SELECT track_name, MAX(recording_mbid) AS recording_mbid,
               MAX(release_name) AS release_name, MAX(release_mbid) AS release_mbid, artist_name,
               ${KNOWN_MBIDS} AS artist_mbids, COUNT(*) AS listen_count
@@ -360,7 +393,7 @@ export const libraryOn = (db: Cloudflare.D1.QueryDatabaseClient): LibraryStore['
         FROM listens
         WHERE release_name IS NOT NULL AND release_name <> ''
         GROUP BY release_name, artist_name
-        HAVING MAX(release_mbid) IS NULL
+        HAVING ${mbidOf('listens', 'MAX(listens.release_mbid)')} IS NULL
           AND NOT EXISTS (
             SELECT 1 FROM covers
             WHERE covers.artist_name = listens.artist_name

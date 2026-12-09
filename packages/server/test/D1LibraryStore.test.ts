@@ -70,6 +70,8 @@ const everyRead = Effect.gen(function* () {
   }
 })
 
+const OWN_MBID = '7a2b3c4d-1111-4222-8333-944455556666'
+
 const library = Effect.gen(function* () {
   const store = yield* LibraryStore
   const mbid = '0e1c9f5a-5a3d-4b4b-9b7e-3c2d1a0f9e8d'
@@ -99,6 +101,37 @@ const library = Effect.gen(function* () {
   // An old miss is due again; a recent one is not.
   yield* store.saveLookup({ artistName: 'A', releaseName: 'One', url: null, at: 100 })
   yield* store.saveLookup({ artistName: 'E', releaseName: 'Five', url: null, at: 900 })
+  // The owner's MBID wins over the listens' own, and takes a release off the missing list.
+  yield* store.setRelease({
+    artistName: 'B',
+    releaseName: 'Two',
+    releaseMbid: OWN_MBID,
+    pageUrl: null,
+  })
+  yield* store.setRelease({
+    artistName: 'C',
+    releaseName: 'Three',
+    releaseMbid: OWN_MBID,
+    pageUrl: 'https://me.test/three',
+  })
+  yield* store.setRelease({
+    artistName: 'E',
+    releaseName: 'Five',
+    releaseMbid: OWN_MBID,
+    pageUrl: null,
+  })
+  yield* store.setRelease({
+    artistName: 'D',
+    releaseName: 'Four',
+    releaseMbid: OWN_MBID,
+    pageUrl: null,
+  })
+  yield* store.setRelease({
+    artistName: 'D',
+    releaseName: 'Four',
+    releaseMbid: null,
+    pageUrl: null,
+  })
   return yield* everyRead
 })
 
@@ -117,6 +150,16 @@ it.effect('D1 answers every read the way the stories assume', () =>
       ['Four', 'https://store.test/d.png'],
       ['Two', null],
     ])
+    expect(fromD1.releases.items.map((r) => [r.releaseName, r.releaseMbid, r.pageUrl])).toEqual([
+      ['One', null, null],
+      ['Three', OWN_MBID, 'https://me.test/three'],
+      ['Five', OWN_MBID, null],
+      ['Four', null, null],
+      ['Two', OWN_MBID, null],
+    ])
+    expect(fromD1.recordings.items.find((r) => r.trackName === 'x')?.releaseMbid).toBe(OWN_MBID)
+    expect(fromD1.newest.map((l) => l.track.releaseMbid)).toEqual([null, OWN_MBID, null, OWN_MBID])
+    expect(fromD1.missing.items.map((r) => r.releaseName)).toEqual(['One'])
     expect(fromD1.toLookUp).toEqual([{ artistName: 'A', releaseName: 'One' }])
     expect(fromD1.after.map((l) => l.listenedAt)).toEqual([13, 12])
     expect(fromD1.days).toEqual([

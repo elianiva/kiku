@@ -7,6 +7,7 @@ import { RecordCoverLookup, CoverLookedUp } from '../src/Cover/RecordCoverLookup
 import { ReleaseCover } from '../src/Cover/ReleaseCover.aggregate.ts'
 import { releaseIdOf } from '../src/Cover/ReleaseCover.id.ts'
 import { CoverSet, SetCover } from '../src/Cover/SetCover.command.ts'
+import { ReleaseSet, SetRelease } from '../src/Cover/SetRelease.command.ts'
 import { CurrentActor } from '../src/CurrentActor.context.ts'
 import { Kiku, KikuHandlers } from '../src/Kiku.model.ts'
 import { MemoryLibraryStore } from '../src/Library/LibraryStore.ts'
@@ -196,6 +197,7 @@ it.effect("the owner's cover wins over one Kiku found", () => {
     Story.view(KnownCover, cover, {
       ownerUrl: 'https://me.test/b.jpg',
       foundUrl: 'https://store.test/a.jpg',
+      releaseMbid: null,
     }),
     Story.query(
       TopReleases,
@@ -203,5 +205,43 @@ it.effect("the owner's cover wins over one Kiku found", () => {
       (result) =>
         result.ranked.total === 1 && result.ranked.items[0]?.knownCover === 'https://me.test/b.jpg',
     ),
+  )
+})
+
+it.effect("the owner's release MBID gives a cover, and a field left out keeps its value", () => {
+  const release = { artistName: 'Nightcord at 25:00', releaseName: 'Sekai' }
+  const id = releaseIdOf(release)
+  const ref = ReleaseCover.ref(id)
+  const mbid = '0e1c9f5a-5a3d-4b4b-9b7e-3c2d1a0f9e8d'
+  const page = 'https://music.test/sekai'
+  return story(
+    Story.clock(NOW),
+    Story.provide(CurrentActor, scrobbler(pano)),
+    Story.when(new RecordListens({ day, listens: [listen(nowSeconds - 60, 'Ener')] })),
+    Story.then(
+      dayRef,
+      new ListensRecorded({
+        listens: [listen(nowSeconds - 60, 'Ener')],
+        tokenId: pano,
+        insertedAt: nowSeconds,
+      }),
+    ),
+    // MBIDs are stored in lower case, so the same ID sent again changes nothing.
+    Story.when(new SetRelease({ release: id, ...release, releaseMbid: mbid.toUpperCase() })),
+    Story.then(ref, new ReleaseSet({ ...release, releaseMbid: mbid, pageUrl: null })),
+    Story.when(new SetRelease({ release: id, ...release, releaseMbid: mbid })),
+    Story.then(ref),
+    Story.when(new SetRelease({ release: id, ...release, pageUrl: page })),
+    Story.then(ref, new ReleaseSet({ ...release, releaseMbid: mbid, pageUrl: page })),
+    Story.view(KnownCover, ref, { ownerUrl: null, foundUrl: null, releaseMbid: mbid }),
+    Story.query(
+      TopReleases,
+      { range: 'all_time', count: 10, offset: 0 },
+      (result) =>
+        result.ranked.items[0]?.releaseMbid === mbid && result.ranked.items[0]?.pageUrl === page,
+    ),
+    Story.provide(CurrentActor, owner),
+    Story.when(new SetRelease({ release: id, ...release, releaseMbid: null })),
+    Story.rejected(new NotPermitted()),
   )
 })

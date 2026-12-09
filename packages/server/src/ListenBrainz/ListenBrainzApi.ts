@@ -1,4 +1,4 @@
-import { CoverUrl } from '@kiku/domain/Cover/ReleaseCover.id'
+import { AbsoluteUrl, ReleaseMbid } from '@kiku/domain/Cover/ReleaseCover.id'
 import { CurrentActor } from '@kiku/domain/CurrentActor.context'
 import { StatsRange } from '@kiku/domain/Library/Range'
 import { LISTENBRAINZ_PATH } from '@kiku/domain/Paths'
@@ -140,6 +140,8 @@ export const ReleaseStat = Schema.Struct({
   artist_mbids: Schema.Array(Schema.String),
   listen_count: Schema.Int,
   cover_url: coverUrl,
+  /** A Kiku extension: the owner's album page for the release. */
+  page_url: Schema.NullOr(Schema.String),
 })
 
 export const RecordingStat = Schema.Struct({
@@ -280,12 +282,26 @@ export class ListenBrainzCore extends HttpApiGroup.make('core', { topLevel: true
 export const CoverUpdate = Schema.Struct({
   artist_name: Schema.NonEmptyString,
   release_name: Schema.NonEmptyString,
-  cover_url: Schema.NullOr(CoverUrl),
+  cover_url: Schema.NullOr(AbsoluteUrl),
 })
 export type CoverUpdate = typeof CoverUpdate.Type
 
 export const CoverUpdates = Schema.Struct({
   covers: Schema.Array(CoverUpdate).check(Schema.isMaxLength(1000)),
+})
+
+/** A field that is left out keeps its value; `null` clears it. */
+export const ReleaseUpdate = Schema.Struct({
+  artist_name: Schema.NonEmptyString,
+  release_name: Schema.NonEmptyString,
+  release_mbid: Schema.optionalKey(Schema.NullOr(ReleaseMbid)),
+  page_url: Schema.optionalKey(Schema.NullOr(AbsoluteUrl)),
+  cover_url: Schema.optionalKey(Schema.NullOr(AbsoluteUrl)),
+})
+export type ReleaseUpdate = typeof ReleaseUpdate.Type
+
+export const ReleaseUpdates = Schema.Struct({
+  releases: Schema.Array(ReleaseUpdate).check(Schema.isMaxLength(1000)),
 })
 
 export const MissingCovers = Schema.Struct({
@@ -306,14 +322,18 @@ export type MissingCovers = typeof MissingCovers.Type
 
 /**
  * Kiku's own endpoints, next to the ListenBrainz ones so a client uses the
- * same base URL and token. They let the owner's tools backfill covers for
- * releases that the Cover Art Archive cannot show, and search music stores
- * for them by artist and title.
+ * same base URL and token. They let the owner's tools backfill release
+ * MBIDs, album pages, and covers for releases that the Cover Art Archive
+ * cannot show, and search music stores for covers by artist and title.
  */
 export class KikuCovers extends HttpApiGroup.make('kiku', { topLevel: true })
   .add(
     HttpApiEndpoint.post('setCovers', '/covers', {
       payload: CoverUpdates,
+      success: Schema.Struct({ status: Schema.Literal('ok') }),
+    }),
+    HttpApiEndpoint.post('setReleases', '/releases', {
+      payload: ReleaseUpdates,
       success: Schema.Struct({ status: Schema.Literal('ok') }),
     }),
     // Releases without a release MBID or an owner's cover, most played first.

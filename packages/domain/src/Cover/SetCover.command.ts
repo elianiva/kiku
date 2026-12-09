@@ -2,7 +2,7 @@ import * as Domain from '@alchemy.run/domain'
 import * as Schema from 'effect/Schema'
 import { NotPermitted } from '../NotPermitted.rejection.ts'
 import { ScrobblerSession } from '../ScrobblerSession.middleware.ts'
-import { CoverUrl, ReleaseId } from './ReleaseCover.id.ts'
+import { AbsoluteUrl, ReleaseId } from './ReleaseCover.id.ts'
 
 /** The owner chose a cover for a release, or removed theirs with `url: null`. */
 export class CoverSet extends Domain.Event('CoverSet', {
@@ -21,7 +21,7 @@ export class SetCover extends Domain.Command('SetCover', {
     release: ReleaseId,
     artistName: Schema.NonEmptyString,
     releaseName: Schema.NonEmptyString,
-    url: Schema.NullOr(CoverUrl),
+    url: Schema.NullOr(AbsoluteUrl),
   },
   events: [CoverSet],
   rejects: [NotPermitted],

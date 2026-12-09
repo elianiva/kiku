@@ -25,11 +25,12 @@ Listens, playing-now tracks, and release and recording stats carry a
    searches for five releases without a release MBID, most played first, and
    accepts an album only when its artist and title match. A search that finds
    nothing is retried after 30 days.
-3. The Cover Art Archive's front image for the listen's `release_mbid`.
+3. The Cover Art Archive's front image for the release MBID you set, else the
+   listen's `release_mbid`.
 
 Without any of these, it is `null`.
 
-Your own tools set covers through two more endpoints. They use the same base
+Your own tools set covers and release details through more endpoints. They use the same base
 URL and the same token as a scrobbler:
 
 - `GET /kiku/covers/missing`, with `count` and `offset`, lists the releases
@@ -39,11 +40,21 @@ URL and the same token as a scrobbler:
 - `POST /kiku/covers` sets covers in bulk. Kiku matches a cover to listens by
   the exact artist and release text. A `null` URL removes a cover. Kiku accepts
   any absolute URL, with any scheme.
+- `POST /kiku/releases` backfills releases in bulk, up to 1000 per call. Each
+  entry names a release by `artist_name` and `release_name` and sets any of
+  `release_mbid`, `page_url` (the album's page), and `cover_url`. A field you
+  leave out keeps its value, and `null` clears it. Your release MBID wins over
+  the one in the listens on every read, and release stats show your page as
+  `page_url`. The listens keep what the scrobbler sent.
 
 ```sh
 curl -X POST "$KIKU/api/listenbrainz/1/kiku/covers" \
   -H "Authorization: Token $TOKEN" -H 'Content-Type: application/json' \
   -d '{"covers":[{"artist_name":"*LUNA","release_name":"Rapture","cover_url":"https://example.com/rapture.jpg"}]}'
+
+curl -X POST "$KIKU/api/listenbrainz/1/kiku/releases" \
+  -H "Authorization: Token $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"releases":[{"artist_name":"*LUNA","release_name":"Rapture","release_mbid":"0e1c9f5a-5a3d-4b4b-9b7e-3c2d1a0f9e8d","page_url":"https://example.com/rapture"}]}'
 ```
 
 ## Connect a scrobbler

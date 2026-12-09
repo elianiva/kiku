@@ -53,7 +53,7 @@ export const recordingMsidOf = (track: Track) =>
     ),
   )
 
-const MBID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+export const MBID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /**
  * The owner's own cover, or one Kiku found, wins. Otherwise a release MBID

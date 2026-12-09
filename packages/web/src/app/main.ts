@@ -8,7 +8,7 @@ import { OWNER_PLAYER } from '@kiku/domain/Player/Player.id'
 import { TokenId } from '@kiku/domain/Token/Token.id'
 import { Cause, Effect, Layer, Option, Redacted, Schema } from 'effect'
 import { AsyncResult } from 'effect/reactivity'
-import { Command, Component, Head, UiSchema } from 'effect/ui'
+import { Command, Component, Head, UiSchema, type View } from 'effect/ui'
 import { Html } from 'effect/ui/html'
 import { Kiku, newToken } from '../platform/kiku.ts'
 import {
@@ -397,69 +397,171 @@ const hero = MainDef.fragment((h) => {
   )
 })
 
-/** The spec sheet: six numbers between hairlines, each in its unit color. */
+/** How often a song started, in the largest unit that reads well. */
+const cadenceOf = (perDay: number) =>
+  perDay >= 1
+    ? `one song every ${formatCount(Math.max(1, Math.round(1440 / perDay)))} min`
+    : `one song every ${formatCount(Math.round(1 / perDay))} days`
+
+/** A calendar page for the busiest day, or the busiest month. */
+const peakPage = MainDef.fragment((h, peak: Bucket) => {
+  const at = new Date(peak.from * 1000)
+  const month = at.toLocaleString('en', { month: 'short', timeZone: 'UTC' })
+  const daily = peak.label.length !== 7
+  return h.div
+    .class(styles.calendar)
+    .attr('aria-hidden', 'true')
+    .children(
+      h.span.class(styles.calendarTop).children(daily ? month : String(at.getUTCFullYear())),
+      h.span.class(styles.calendarDay).children(daily ? String(at.getUTCDate()) : month),
+    )
+})
+
+/**
+ * The spec sheet: six tiles in three columns, each a number with a small
+ * picture of where it comes from.
+ */
 const specs = MainDef.fragment((h) => {
   const { activity, artists, releases, recordings } = h.queries
-  const peak = AsyncResult.isSuccess(activity) ? peakOf(activity.value) : undefined
-  const cells: ReadonlyArray<
-    readonly [tone: string, label: string, value: string, note: string | null, wait: string | false]
-  > = [
-    [
+  const act = AsyncResult.isSuccess(activity) ? activity.value : undefined
+  const total = act === undefined ? 0 : totalOf(act)
+  const perDay = act === undefined ? 0 : total / daysOf(act)
+  const peak = act === undefined ? undefined : peakOf(act)
+  const topArtist = AsyncResult.isSuccess(artists) ? artists.value.ranked.items[0] : undefined
+  const topReleases = AsyncResult.isSuccess(releases) ? releases.value.ranked.items.slice(0, 3) : []
+  const topTrack = AsyncResult.isSuccess(recordings) ? recordings.value.ranked.items[0] : undefined
+  const most = Math.max(1, ...(act?.buckets.map((b) => b.listenCount) ?? []))
+
+  const tile = (
+    tone: string,
+    label: string,
+    value: string,
+    wait: string | false,
+    figure: View.Children<Message, never>[number],
+    note: View.Children<Message, never>[number] | View.Children<Message, never> = null,
+  ) =>
+    h.div
+      .key(label)
+      .class(classes(styles.spec, tone, wait))
+      .children(
+        h.div.children(
+          h.p.class(styles.specValue).children(value),
+          h.p.class(styles.specLabel).children(label),
+        ),
+        h.div.class(styles.specFigure).children(figure),
+        note !== null && h.p.class(styles.specNote).children(note),
+      )
+
+  return h.div.class(styles.specs).children(
+    tile(
       styles.vbs,
       'Listens',
-      statValue(activity, (a) => formatCount(totalOf(a))),
-      null,
+      statValue(activity, () => formatCount(total)),
       waiting(activity),
-    ],
-    [
+      act !== undefined &&
+        h.div
+          .class(styles.sparkBars)
+          .attr('aria-hidden', 'true')
+          .children(
+            act.buckets.map((b) =>
+              h.span
+                .key(b.label)
+                .attr('data-peak', b === peak ? '' : undefined)
+                .style({ height: `${Math.max(6, (b.listenCount / most) * 100)}%` }),
+            ),
+          ),
+      act === undefined ? null : `in ${formatCount(daysOf(act))} days`,
+    ),
+    tile(
       styles.miku,
       'Per day',
-      statValue(activity, (a) => formatAverage(totalOf(a) / daysOf(a))),
-      null,
+      statValue(activity, () => formatAverage(perDay)),
       waiting(activity),
-    ],
-    [
+      act !== undefined &&
+        perDay > 0 &&
+        h.div
+          .class(styles.dots)
+          .attr('aria-hidden', 'true')
+          .children(
+            Array.from({ length: Math.min(120, Math.round(perDay)) }, (_, i) =>
+              h.span.key(String(i)),
+            ),
+          ),
+      act !== undefined && perDay > 0 ? cadenceOf(perDay) : null,
+    ),
+    tile(
       styles.mmj,
       'Peak',
       peak === undefined ? '—' : formatCount(peak.listenCount),
-      peak === undefined ? null : bucketLabel(peak),
       waiting(activity),
-    ],
-    [
+      peak !== undefined && peakPage(h, peak),
+      peak === undefined ? null : `on ${bucketLabel(peak)}`,
+    ),
+    tile(
       styles.leo,
       'Artists',
       statValue(artists, (a) => formatCount(a.ranked.total)),
-      null,
       waiting(artists),
-    ],
-    [
+      topArtist !== undefined &&
+        total > 0 &&
+        h.div
+          .class(styles.share)
+          .attr('aria-hidden', 'true')
+          .children(
+            h.span.style({
+              width: `${Math.min(100, (topArtist.listenCount / total) * 100)}%`,
+            }),
+          ),
+      topArtist === undefined || total === 0
+        ? null
+        : [
+            h.b.children(topArtist.artistName),
+            ` · ${Math.round((topArtist.listenCount / total) * 100)}%`,
+          ],
+    ),
+    tile(
       styles.wxs,
       'Albums',
       statValue(releases, (a) => formatCount(a.ranked.total)),
-      null,
       waiting(releases),
-    ],
-    [
+      topReleases.length > 0 &&
+        h.div.class(styles.fan).children(
+          topReleases.map((r) =>
+            h.div
+              .key(`${r.artistName}\u0000${r.releaseName}`)
+              .class(styles.fanCard)
+              .attr('title', `${r.releaseName} · ${r.artistName}`)
+              .children(Cover(h, coverUrl(r.knownCover, r.releaseMbid), r.releaseName, 'fill')),
+          ),
+        ),
+      topReleases[0] === undefined ? null : h.b.children(topReleases[0].releaseName),
+    ),
+    tile(
       styles.n25,
       'Tracks',
       statValue(recordings, (a) => formatCount(a.ranked.total)),
-      null,
       waiting(recordings),
-    ],
-  ]
-  return h.div.class(styles.specs).children(
-    cells.map(([tone, label, value, note, wait]) =>
-      h.div
-        .key(label)
-        .class(classes(styles.spec, tone, wait))
-        .children(
-          h.p.class(styles.specValue).children(value),
-          h.p.class(styles.specLabel).children(label),
-          note !== null && h.p.class(styles.specNote).children(note),
-        ),
+      topTrack !== undefined &&
+        h.span.class(styles.repeatCount).children(`×${formatCount(topTrack.listenCount)}`),
+      topTrack === undefined ? null : h.b.children(topTrack.trackName),
     ),
   )
 })
+
+/** A section title over its huge, faded side code, with its caption as a sticker. */
+const sectionHead = MainDef.fragment((h, side: string, title: string, caption: string) =>
+  h.div
+    .class(styles.titleGroup)
+    .children(
+      h.span.class(styles.side).attr('aria-hidden', 'true').children(side),
+      h.div
+        .class(styles.titleLine)
+        .children(
+          h.h2.class(styles.label).children(title),
+          h.span.class(styles.caption).children(caption),
+        ),
+    ),
+)
 
 /** A few sentences written from the numbers, over the activity chart. */
 const notes = MainDef.fragment((h, range: Range) => {
@@ -499,13 +601,7 @@ const notes = MainDef.fragment((h, range: Range) => {
     ]
   })()
   return h.section.class(classes(styles.section, styles.mmj, waiting(activity))).children(
-    h.div
-      .class(styles.titleGroup)
-      .children(
-        h.span.class(styles.side).attr('aria-hidden', 'true').children('A1'),
-        h.h2.class(styles.label).children('Liner notes'),
-        h.span.class(styles.caption).children(rangeWords[range]),
-      ),
+    sectionHead(h, 'A1', 'Liner notes', rangeWords[range]),
     sentences === null
       ? Placeholder(h, 2, styles.ranked)
       : h.p.class(styles.prose).children(sentences),
@@ -516,16 +612,6 @@ const notes = MainDef.fragment((h, range: Range) => {
     }),
   )
 })
-
-const sectionHead = MainDef.fragment((h, side: string, title: string, caption: string) =>
-  h.div
-    .class(styles.titleGroup)
-    .children(
-      h.span.class(styles.side).attr('aria-hidden', 'true').children(side),
-      h.h2.class(styles.label).children(title),
-      h.span.class(styles.caption).children(caption),
-    ),
-)
 
 /** Top artists as a chart and top tracks as a tracklist, side by side. */
 const charts = MainDef.fragment((h, range: Range) => {
@@ -713,15 +799,14 @@ const recent = MainDef.fragment((h, pages: ReadonlyArray<number>) => {
       h.div
         .class(styles.head)
         .children(
-          h.div
-            .class(styles.pager)
-            .children(
-              h.span.class(styles.side).attr('aria-hidden', 'true').children('B1'),
-              h.h2.class(styles.label).children('Recent listens'),
-              first !== undefined &&
-                last !== undefined &&
-                h.span.class(styles.span).children(pageSpan(last.listenedAt, first.listenedAt)),
-            ),
+          sectionHead(
+            h,
+            'B1',
+            'Recent listens',
+            first !== undefined && last !== undefined
+              ? pageSpan(last.listenedAt, first.listenedAt)
+              : 'latest',
+          ),
           pager(h, state, 'head'),
         ),
       AsyncResult.match(h.queries.listens, {
@@ -800,7 +885,7 @@ const copyRow = MainDef.fragment((h, what: Copyable, text: string, copied: Copya
   h.div.class(styles.copyRow).children(
     h.code.class(styles.code).children(text),
     h.button
-      .class(styles.secondary)
+      .class(styles.primary)
       .attr('type', 'button')
       .on('click', Message.ClickedCopy({ what, text: Redacted.make(text) }))
       .children(copied === what ? 'Copied' : 'Copy'),
@@ -813,7 +898,7 @@ const setup = MainDef.fragment((h, model: typeof Model.Type) => {
     sectionHead(h, 'B2', 'Scrobbler', 'ListenBrainz'),
     h.div.class(styles.setup).children(
       h.div
-        .class(styles.stack)
+        .class(styles.card)
         .children(
           h.div
             .class(styles.field)
@@ -834,7 +919,7 @@ const setup = MainDef.fragment((h, model: typeof Model.Type) => {
                 copyRow(h, 'user', h.queries.profile.value.userName, copied),
               ),
         ),
-      h.div.class(styles.stack).children(
+      h.div.class(styles.card).children(
         h.h3.class(styles.subhead).children('Tokens'),
         h.form
           .class(styles.form)
@@ -870,7 +955,7 @@ const setup = MainDef.fragment((h, model: typeof Model.Type) => {
             const tokens = Option.match(value.state, { onNone: () => [], onSome: (s) => s.tokens })
             return tokens.length === 0
               ? h.p.class(styles.muted).children('No tokens yet.')
-              : h.ul.children(
+              : h.ul.class(styles.tokens).children(
                   tokens.map((token) =>
                     h.li
                       .key(token.tokenId)

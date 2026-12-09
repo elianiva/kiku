@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@alchemy.run/domain": "2.0.0-beta.88",
+    "@fontsource/ibm-plex-mono": "5.3.2",
     "@kiku/domain": "workspace:*",
     "@sentry/browser": "11.23.0",
     "@sentry/cloudflare": "11.23.0",

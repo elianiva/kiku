@@ -34,26 +34,27 @@ export default defineConfig({
       tokens: {
         colors: {
           ink: { value: 'oklch(28.4% 0.109 3.907)' },
-          muted: { value: 'oklch(54.2% 0.034 322.5)' },
-          faint: { value: 'oklch(72% 0.03 330)' },
+          // Every text color reads at 4.5:1 or more on paper and on each unit's wash.
+          muted: { value: 'oklch(44% 0.036 322.5)' },
+          faint: { value: 'oklch(53% 0.03 330)' },
           line: { value: '#f3e5ec' },
           paper: { value: '#fffbfc' },
           red: { value: 'oklch(50.5% 0.213 27.518)' },
           // Project Sekai unit colors as pastels. `tone` is readable text, `soft`
           // fills bars, and `wash` fills a cell.
-          mikuTone: { value: '#119a8c' },
+          mikuTone: { value: '#0b7d71' },
           mikuSoft: { value: '#a6e9df' },
           mikuWash: { value: '#e5f8f4' },
           leoTone: { value: '#4455dd' },
           leoSoft: { value: '#bfc5f7' },
           leoWash: { value: '#eef0fe' },
-          mmjTone: { value: '#4a9314' },
+          mmjTone: { value: '#3b7810' },
           mmjSoft: { value: '#c6eca0' },
           mmjWash: { value: '#effae4' },
-          vbsTone: { value: '#e0115f' },
+          vbsTone: { value: '#cc0f57' },
           vbsSoft: { value: '#ffb5d0' },
           vbsWash: { value: '#ffebf2' },
-          wxsTone: { value: '#cc7200' },
+          wxsTone: { value: '#a65c00' },
           wxsSoft: { value: '#ffd49e' },
           wxsWash: { value: '#fff4e4' },
           n25Tone: { value: '#884499' },

@@ -6,7 +6,7 @@ import { releaseIdOf } from '@kiku/domain/Cover/ReleaseCover.id'
 import { coverUrl } from '@kiku/domain/Library/Track'
 import { OWNER_PLAYER } from '@kiku/domain/Player/Player.id'
 import { TokenId } from '@kiku/domain/Token/Token.id'
-import { Effect, Layer, Option, Schema } from 'effect'
+import { Effect, Layer, Option, Redacted, Schema } from 'effect'
 import { AsyncResult } from 'effect/reactivity'
 import { Command, Component, Head, UiSchema } from 'effect/ui'
 import { Html } from 'effect/ui/html'
@@ -15,6 +15,7 @@ import {
   ActivityChart,
   Cover,
   Equalizer,
+  Placeholder,
   RankedList,
   bucketLabel,
   classes,
@@ -34,13 +35,22 @@ export type Range = typeof Range.Type
 export const PAGE_SIZE = 20
 const TOP_COUNT = 10
 
+/** The values the page offers to copy. */
+export const Copyable = Schema.Literals(['url', 'user', 'token'])
+export type Copyable = typeof Copyable.Type
+
 export const Message = UiSchema.TaggedEnum({
   SelectedRange: { range: Range },
   UpdatedLabel: { label: Schema.String },
   SubmittedTokenForm: {},
   SucceededCreateToken: { label: Schema.String, token: Schema.String },
   FailedCommand: { reason: Schema.String },
+  ClickedCopy: { what: Copyable, text: Schema.Redacted(Schema.String) },
+  SucceededCopy: { what: Copyable },
+  ExpiredCopied: { what: Copyable },
   ClickedRevoke: { tokenId: TokenId },
+  CancelledRevoke: {},
+  ConfirmedRevoke: { tokenId: TokenId },
   SucceededRevokeToken: {},
   ClickedOlder: { before: Schema.Int },
   ClickedNewer: {},
@@ -81,6 +91,31 @@ export class CreateToken extends Command.Service<CreateToken>()('kiku/CreateToke
   )
 }
 
+/** Copy a value to the clipboard. The text is redacted because it can be a token. */
+export class CopyText extends Command.Service<CopyText>()('kiku/CopyText', {
+  args: { what: Copyable, text: Schema.Redacted(Schema.String) },
+  success: Message,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.succeed(({ what, text }) =>
+      Effect.tryPromise(() => navigator.clipboard.writeText(Redacted.value(text))).pipe(
+        Effect.match({
+          onSuccess: () => Message.SucceededCopy({ what }),
+          onFailure: () =>
+            Message.FailedCommand({ reason: 'Could not copy. Select the text and copy it.' }),
+        }),
+      ),
+    ),
+  )
+}
+
+/** Turns a Copy button's `Copied` back after a moment. */
+export const expireCopied = Command.make(
+  'kiku/ExpireCopied',
+  { args: { what: Copyable } },
+  ({ what }) => Effect.sleep('2 seconds').pipe(Effect.as(Message.ExpiredCopied({ what }))),
+)
+
 /** Revoke a token. Scrobblers that send it are refused from then on. */
 export const revoke = (tokenId: TokenId) =>
   Kiku.RevokeToken.make({ input: { tokenId } }).pipe(
@@ -116,6 +151,10 @@ const Model = Schema.Struct({
   label: Schema.String,
   created: Schema.NullOr(Schema.Struct({ label: Schema.String, token: Schema.String })),
   error: Schema.NullOr(Schema.String),
+  /** The value whose Copy button says Copied. */
+  copied: Schema.NullOr(Copyable),
+  /** The token whose Revoke asks for a second click. */
+  confirming: Schema.NullOr(TokenId),
 })
 
 const MainDef = Html.component({
@@ -166,6 +205,7 @@ const statValue = <A>(result: AsyncResult.AsyncResult<A, unknown>, read: (value:
   AsyncResult.isSuccess(result) ? read(result.value) : '—'
 
 const nowSeconds = () => Math.floor(Date.now() / 1000)
+const isoOf = (seconds: number) => new Date(seconds * 1000).toISOString()
 
 type Activity = Readonly<{ window: { from: number; to: number }; buckets: ReadonlyArray<Bucket> }>
 const totalOf = (a: Activity) => a.buckets.reduce((n, b) => n + b.listenCount, 0)
@@ -182,7 +222,10 @@ const header = MainDef.fragment((h, range: Range) =>
   h.header.class(styles.header).children(
     h.span
       .class(styles.brand)
-      .children(h.img.class(styles.logo).attrs({ src: '/kiku.svg', alt: '' }), 'Kiku'),
+      .children(
+        h.img.class(styles.logo).attrs({ src: '/kiku.svg', alt: '' }),
+        h.span.class(styles.wordmark).children('Kiku'),
+      ),
     AsyncResult.isSuccess(h.queries.profile) && [
       h.span.class(styles.slash).attr('aria-hidden', 'true').children('/'),
       h.span.class(styles.user).children(h.queries.profile.value.userName),
@@ -259,7 +302,7 @@ const kpis = MainDef.fragment((h) => {
       .key(label)
       .class(classes(styles.cell, styles.kpi, tone, wait))
       .children(
-        h.p.class(styles.label).children(label),
+        h.p.class(styles.kpiLabel).children(label),
         h.p.class(styles.kpiValue).children(value),
         note !== null && h.p.class(styles.kpiNote).children(note),
       ),
@@ -316,35 +359,33 @@ const nowCell = MainDef.fragment((h) => {
           playing.releaseMbid,
         )
       : last && coverUrl(last.knownCover, last.track.releaseMbid)
-  return h.section
-    .class(classes(styles.cell, styles.nowCell, styles.miku, styles.filled))
-    .children(
-      h.div
-        .class(styles.head)
-        .children(
-          h.h2.class(styles.label).children(playing !== undefined ? 'Playing now' : 'Last played'),
-          playing !== undefined
-            ? Equalizer(h)
-            : last !== undefined &&
-                h.span.class(styles.aside).children(formatAgo(last.listenedAt, nowSeconds())),
-        ),
-      track === undefined
-        ? h.p.class(styles.muted).children('No listens yet.')
-        : h.div
-            .class(styles.now)
-            .children(
-              Cover(h, cover ?? null, track.releaseName ?? track.trackName, 'large'),
-              h.div
-                .class(styles.nowText)
-                .children(
-                  h.p.class(styles.nowTrack).children(track.trackName),
-                  h.p.class(styles.muted).children(track.artistName),
-                  track.releaseName !== null &&
-                    h.p.class(styles.detail).children(track.releaseName),
-                ),
-            ),
-      h.img.class(styles.mascot).attrs({ src: '/kiku.svg', alt: '' }),
-    )
+  return h.section.class(classes(styles.cell, styles.nowCell, styles.miku, styles.filled)).children(
+    h.div.class(styles.head).children(
+      h.h2.class(styles.label).children(playing !== undefined ? 'Playing now' : 'Last played'),
+      playing !== undefined
+        ? Equalizer(h)
+        : last !== undefined &&
+            h.time
+              .class(styles.aside)
+              .attrs({ datetime: isoOf(last.listenedAt), title: formatWhen(last.listenedAt) })
+              .children(formatAgo(last.listenedAt, nowSeconds())),
+    ),
+    track === undefined
+      ? h.p.class(styles.muted).children('No listens yet.')
+      : h.div
+          .class(styles.now)
+          .children(
+            Cover(h, cover ?? null, track.releaseName ?? track.trackName, 'large'),
+            h.div
+              .class(styles.nowText)
+              .children(
+                h.p.class(styles.nowTrack).children(track.trackName),
+                h.p.class(styles.nowArtist).children(track.artistName),
+                track.releaseName !== null && h.p.class(styles.detail).children(track.releaseName),
+              ),
+          ),
+    h.img.class(styles.mascot).attrs({ src: '/kiku.svg', alt: '' }),
+  )
 })
 
 const tops = MainDef.fragment((h) => {
@@ -356,7 +397,7 @@ const tops = MainDef.fragment((h) => {
       .children(
         h.h2.class(styles.label).children('Top artists'),
         AsyncResult.match(artists, {
-          onInitial: () => null,
+          onInitial: () => Placeholder(h, TOP_COUNT, styles.ranked),
           onFailure: () => h.p.class(styles.alert).children('Could not load the artists.'),
           onSuccess: ({ value }) =>
             RankedList(
@@ -375,7 +416,7 @@ const tops = MainDef.fragment((h) => {
       .children(
         h.h2.class(styles.label).children('Top albums'),
         AsyncResult.match(releases, {
-          onInitial: () => null,
+          onInitial: () => Placeholder(h, TOP_COUNT, styles.ranked),
           onFailure: () => h.p.class(styles.alert).children('Could not load the albums.'),
           onSuccess: ({ value }) =>
             RankedList(
@@ -391,11 +432,11 @@ const tops = MainDef.fragment((h) => {
       ),
     h.section
       .key('tracks')
-      .class(classes(styles.cell, styles.third, styles.n25, waiting(recordings)))
+      .class(classes(styles.cell, styles.lastThird, styles.n25, waiting(recordings)))
       .children(
         h.h2.class(styles.label).children('Top tracks'),
         AsyncResult.match(recordings, {
-          onInitial: () => null,
+          onInitial: () => Placeholder(h, TOP_COUNT, styles.ranked),
           onFailure: () => h.p.class(styles.alert).children('Could not load the tracks.'),
           onSuccess: ({ value }) =>
             RankedList(
@@ -452,7 +493,7 @@ const pager = MainDef.fragment((h, state: PagerState, place: 'head' | 'foot') =>
   const from = (state.page - 1) * PAGE_SIZE + 1
   const to = from + state.shown - 1
   const position = h.p
-    .class(styles.position)
+    .class(classes(styles.position, place === 'foot' && styles.footPosition))
     .attr('aria-live', place === 'head' ? 'polite' : 'off')
     .children(
       state.shown === 0
@@ -549,7 +590,7 @@ const recent = MainDef.fragment((h, pages: ReadonlyArray<number>) => {
           pager(h, state, 'head'),
         ),
       AsyncResult.match(h.queries.listens, {
-        onInitial: () => null,
+        onInitial: () => Placeholder(h, PAGE_SIZE, styles.table),
         onFailure: () => h.p.class(styles.alert).children('Could not load the listens.'),
         onSuccess: ({ value }) =>
           value.listens.length === 0
@@ -581,7 +622,10 @@ const recent = MainDef.fragment((h, pages: ReadonlyArray<number>) => {
                             .class(classes(styles.detail, styles.ellipsis))
                             .children(listen.track.artistName),
                         ),
-                      h.p.class(styles.when).children(formatAgo(listen.listenedAt, nowSeconds())),
+                      h.time
+                        .class(styles.when)
+                        .attr('datetime', isoOf(listen.listenedAt))
+                        .children(formatAgo(listen.listenedAt, nowSeconds())),
                     ),
                 ),
               ),
@@ -590,23 +634,34 @@ const recent = MainDef.fragment((h, pages: ReadonlyArray<number>) => {
     )
 })
 
-const setup = MainDef.fragment((h, model: typeof Model.Type) =>
-  h.section.class(classes(styles.cell, styles.setupCell, styles.mmj)).children(
+/** A value with a Copy button that says Copied for a moment after it works. */
+const copyRow = MainDef.fragment((h, what: Copyable, text: string, copied: Copyable | null) =>
+  h.div.class(styles.copyRow).children(
+    h.code.class(styles.code).children(text),
+    h.button
+      .class(styles.secondary)
+      .attr('type', 'button')
+      .on('click', Message.ClickedCopy({ what, text: Redacted.make(text) }))
+      .children(copied === what ? 'Copied' : 'Copy'),
+  ),
+)
+
+const setup = MainDef.fragment((h, model: typeof Model.Type) => {
+  const copied = model.copied
+  return h.section.class(classes(styles.cell, styles.setupCell, styles.mmj)).children(
     h.h2.class(styles.label).children('Scrobbler'),
     h.div
       .class(styles.field)
       .children(
         h.p.class(styles.detail).children('ListenBrainz URL'),
-        h.code
-          .class(styles.code)
-          .children(`${location.origin}${LISTENBRAINZ_PATH.replace(/\/1$/, '')}`),
+        copyRow(h, 'url', `${location.origin}${LISTENBRAINZ_PATH.replace(/\/1$/, '')}`, copied),
       ),
     AsyncResult.isSuccess(h.queries.profile) &&
       h.div
         .class(styles.field)
         .children(
           h.p.class(styles.detail).children('User name'),
-          h.code.class(styles.code).children(h.queries.profile.value.userName),
+          copyRow(h, 'user', h.queries.profile.value.userName, copied),
         ),
     h.h2.class(styles.label).children('Tokens'),
     h.form
@@ -630,7 +685,7 @@ const setup = MainDef.fragment((h, model: typeof Model.Type) =>
         .class(styles.notice)
         .children(
           h.p.children(`Copy the token for ${model.created.label} now. Kiku shows it once.`),
-          h.code.class(styles.code).children(model.created.token),
+          copyRow(h, 'token', model.created.token, copied),
         ),
     model.error !== null && h.p.class(styles.alert).attr('role', 'alert').children(model.error),
     AsyncResult.match(h.queries.tokens, {
@@ -659,23 +714,46 @@ const setup = MainDef.fragment((h, model: typeof Model.Type) =>
                               : `Last used ${formatWhen(token.lastUsedAt)}`,
                           ),
                       ),
-                    h.button
-                      .class(styles.secondary)
-                      .attr('type', 'button')
-                      .attr('aria-label', `Revoke ${token.label}`)
-                      .on('click', Message.ClickedRevoke({ tokenId: token.tokenId }))
-                      .children('Revoke'),
+                    model.confirming === token.tokenId
+                      ? h.div.class(styles.actions).children(
+                          h.button
+                            .class(styles.secondary)
+                            .attr('type', 'button')
+                            .on('click', Message.CancelledRevoke())
+                            .children('Cancel'),
+                          h.button
+                            .class(styles.danger)
+                            .attr('type', 'button')
+                            .attr('aria-label', `Revoke ${token.label} now`)
+                            .disabled(h.isRunning(Kiku.RevokeToken))
+                            .on('click', Message.ConfirmedRevoke({ tokenId: token.tokenId }))
+                            .children('Revoke'),
+                        )
+                      : h.button
+                          .class(styles.secondary)
+                          .attr('type', 'button')
+                          .attr('aria-label', `Revoke ${token.label}`)
+                          .on('click', Message.ClickedRevoke({ tokenId: token.tokenId }))
+                          .children('Revoke'),
                   ),
               ),
             )
       },
     }),
-  ),
-)
+  )
+})
 
 /** The owner's page: listening stats, recent listens, and scrobbler setup. */
 export const Main = MainDef.make({
-  init: () => ({ range: 'month' as const, pages: [], label: '', created: null, error: null }),
+  init: () => ({
+    range: 'month' as const,
+    pages: [],
+    label: '',
+    created: null,
+    error: null,
+    copied: null,
+    confirming: null,
+  }),
   update: {
     SelectedRange: ($, { range }) => $.evolve({ range }),
     UpdatedLabel: ($, { label }) => $.evolve({ label }),
@@ -686,8 +764,16 @@ export const Main = MainDef.make({
     SucceededCreateToken: ($, { label, token }) =>
       $.evolve({ label: '', created: { label, token } }),
     FailedCommand: ($, { reason }) => $.evolve({ error: reason }),
-    ClickedRevoke: ($, { tokenId }) =>
-      $.evolve({ error: null, created: null }).run(revoke(tokenId)),
+    ClickedCopy: ($, { what, text }) =>
+      $.evolve({ error: null }).run(CopyText.make({ what, text })),
+    SucceededCopy: ($, { what }) => $.evolve({ copied: what }).run(expireCopied.make({ what })),
+    // A later copy owns the button now, so an older timer leaves it alone.
+    ExpiredCopied: ($, { what }) =>
+      $.model.copied === what ? $.evolve({ copied: null }) : $.model,
+    ClickedRevoke: ($, { tokenId }) => $.evolve({ confirming: tokenId }),
+    CancelledRevoke: ($) => $.evolve({ confirming: null }),
+    ConfirmedRevoke: ($, { tokenId }) =>
+      $.evolve({ error: null, created: null, confirming: null }).run(revoke(tokenId)),
     SucceededRevokeToken: ($) => $.model,
     ClickedOlder: ($, { before }) => $.evolve({ pages: [...$.model.pages, before] }),
     ClickedNewer: ($) => $.evolve({ pages: $.model.pages.slice(0, -1) }),
@@ -710,4 +796,4 @@ export const Main = MainDef.make({
             setup(h, model),
           ),
       ),
-}).pipe(Component.provide(Layer.mergeAll(Kiku.layer, CreateToken.layer)))
+}).pipe(Component.provide(Layer.mergeAll(Kiku.layer, CreateToken.layer, CopyText.layer)))

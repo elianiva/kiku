@@ -9,6 +9,9 @@ import { Main, styles } from './app/main.ts'
 import { crashReporter, slowReporter, startSentry, tracerLayer } from './platform/sentry.ts'
 // Allo with roundness fixed at 50: https://allo.joshpuckett.me, SIL Open Font License.
 import 'allo-font/allo-friendly.css'
+// Served from this origin: the CSP allows fonts and styles only from 'self'.
+import '@fontsource/ibm-plex-mono/latin-400.css'
+import '@fontsource/ibm-plex-mono/latin-500.css'
 import './styles.css'
 
 // First, so errors while the app boots are caught too.

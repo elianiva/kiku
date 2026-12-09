@@ -25,17 +25,25 @@ test('a created token shows once and clears the label', () => {
     label: '',
     created: { label: 'Pano Scrobbler', token: 'secret' },
     error: null,
+    copied: null,
+    confirming: null,
   })
 })
 
-test('revoking a token hides the token shown after creation', () => {
+test('revoking a token asks first, then hides the token shown after creation', () => {
   const story = start()
 
   story.send(Message.SucceededCreateToken({ label: 'Phone', token: 'secret' }))
   const tokenId = TokenId.make('token-id')
-  story.send(Message.ClickedRevoke({ tokenId })).expectHas(revoke(tokenId))
+  story.send(Message.ClickedRevoke({ tokenId })).expectNone()
+  story.send(Message.CancelledRevoke())
+  expect(story.model.confirming).toBeNull()
+
+  story.send(Message.ClickedRevoke({ tokenId }))
+  story.send(Message.ConfirmedRevoke({ tokenId })).expectHas(revoke(tokenId))
 
   expect(story.model.created).toBeNull()
+  expect(story.model.confirming).toBeNull()
 })
 
 test('older, newer, and latest walk the listen pages back to the newest one', () => {

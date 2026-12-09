@@ -90,7 +90,10 @@ const AccessConfig = Config.all({
 export const OwnerSessionLive = Layer.effect(
   OwnerSession,
   Effect.gen(function* () {
-    const scope = yield* Effect.scope
+    // The key sets live as long as the isolate. The layer's own scope closes
+    // once the Worker's init effect returns, and a key set on a closed scope
+    // refuses every token.
+    const scope = yield* Scope.make()
     const keySets = new Map<string, Jwks.Jwks['Service']>()
     const keysFor = Effect.fn(function* (teamDomain: string) {
       const known = keySets.get(teamDomain)

@@ -41,6 +41,9 @@ of sessions.
 Store, the Cover Art Archive (which redirects to archive.org), and any URL the
 owner sets. Tune the CSP when you add a font or a script. The default
 `connect-src` already allows Sentry ingest; remove it when you remove Sentry.
+`script-src` allows `static.cloudflareinsights.com` and `connect-src` allows
+`cloudflareinsights.com` for Cloudflare Web Analytics; remove both when you
+turn Web Analytics off.
 Keep `frame-ancestors 'none'` unless you embed the app.
 
 ## Rate limits
@@ -68,6 +71,10 @@ error to the commit, and keep the source map upload token in the deploy
 environment only.
 
 ## Analytics
+
+Cloudflare Web Analytics is on for the site. Cloudflare injects its beacon
+script into every page at the edge, so the repository has no code for it. The
+beacon sends page views and load timings, without cookies.
 
 If you add product analytics, proxy it through the website Worker on a path that
 is not `/api`. A same-origin path avoids the hostname blocklists that catch

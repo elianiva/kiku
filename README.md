@@ -46,6 +46,12 @@ URL and the same token as a scrobbler:
   leave out keeps its value, and `null` clears it. Your release MBID wins over
   the one in the listens on every read, and release stats show your page as
   `page_url`. The listens keep what the scrobbler sent.
+- `POST /kiku/tracks` names the release of tracks in bulk, up to 1000 per call.
+  Each entry names a track by `artist_name` and `track_name` and sets its
+  `release_name`, or `null` to remove it. Listens of the track that came
+  without a release name then count toward that release on every read, so its
+  stats, covers, and album page show for them, and a later listen of the track
+  does too. Listens that carry a release name keep it.
 
 ```sh
 curl -X POST "$KIKU/api/listenbrainz/1/kiku/covers" \
@@ -55,6 +61,10 @@ curl -X POST "$KIKU/api/listenbrainz/1/kiku/covers" \
 curl -X POST "$KIKU/api/listenbrainz/1/kiku/releases" \
   -H "Authorization: Token $TOKEN" -H 'Content-Type: application/json' \
   -d '{"releases":[{"artist_name":"*LUNA","release_name":"Rapture","release_mbid":"0e1c9f5a-5a3d-4b4b-9b7e-3c2d1a0f9e8d","page_url":"https://example.com/rapture"}]}'
+
+curl -X POST "$KIKU/api/listenbrainz/1/kiku/tracks" \
+  -H "Authorization: Token $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"tracks":[{"artist_name":"*LUNA","track_name":"Hyperventilation","release_name":"Rapture"}]}'
 ```
 
 ## Connect a scrobbler

@@ -12,6 +12,8 @@ import { RecentListens, RecentListensLive } from './Library/RecentListens.query.
 import { TopArtists, TopArtistsLive } from './Library/TopArtists.query.ts'
 import { TopRecordings, TopRecordingsLive } from './Library/TopRecordings.query.ts'
 import { TopReleases, TopReleasesLive } from './Library/TopReleases.query.ts'
+import { TrackRelease } from './Library/TrackRelease.aggregate.ts'
+import { TrackReleaseLog, TrackReleaseLogLive } from './Library/TrackReleaseLog.projection.ts'
 import { NowPlaying } from './Player/NowPlaying.view.ts'
 import { Player } from './Player/Player.aggregate.ts'
 import { ScrobblerToken } from './Token/ScrobblerToken.aggregate.ts'
@@ -25,9 +27,9 @@ import { Tokens, TokensLive } from './Token/Tokens.view.ts'
  * The library lives in a store outside the model, which the queries read.
  */
 export class Kiku extends Domain.Model('Kiku', {
-  aggregates: [ListeningDay, Player, ScrobblerToken, ReleaseCover],
+  aggregates: [ListeningDay, Player, ScrobblerToken, ReleaseCover, TrackRelease],
   views: [NowPlaying, Tokens, TokenAccess, KnownCover],
-  projections: [ListenLog, CoverLog],
+  projections: [ListenLog, CoverLog, TrackReleaseLog],
   queries: [
     RecentListens,
     ListenTotals,
@@ -52,6 +54,7 @@ export const KikuHandlers = Layer.mergeAll(
   TokensLive,
   ListenLogLive,
   CoverLogLive,
+  TrackReleaseLogLive,
   RecentListensLive,
   ListenTotalsLive,
   TopArtistsLive,

@@ -304,6 +304,18 @@ export const ReleaseUpdates = Schema.Struct({
   releases: Schema.Array(ReleaseUpdate).check(Schema.isMaxLength(1000)),
 })
 
+/** Names the release of a track whose listens came without one. `null` removes it. */
+export const TrackUpdate = Schema.Struct({
+  artist_name: Schema.NonEmptyString,
+  track_name: Schema.NonEmptyString,
+  release_name: Schema.NullOr(Schema.NonEmptyString),
+})
+export type TrackUpdate = typeof TrackUpdate.Type
+
+export const TrackUpdates = Schema.Struct({
+  tracks: Schema.Array(TrackUpdate).check(Schema.isMaxLength(1000)),
+})
+
 export const MissingCovers = Schema.Struct({
   payload: Schema.Struct({
     count: Schema.Int,
@@ -334,6 +346,10 @@ export class KikuCovers extends HttpApiGroup.make('kiku', { topLevel: true })
     }),
     HttpApiEndpoint.post('setReleases', '/releases', {
       payload: ReleaseUpdates,
+      success: Schema.Struct({ status: Schema.Literal('ok') }),
+    }),
+    HttpApiEndpoint.post('setTracks', '/tracks', {
+      payload: TrackUpdates,
       success: Schema.Struct({ status: Schema.Literal('ok') }),
     }),
     // Releases without a release MBID or an owner's cover, most played first.

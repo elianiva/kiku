@@ -7,6 +7,7 @@ import { dayOf } from '@kiku/domain/Library/ListeningDay.id'
 import type { StatsRange } from '@kiku/domain/Library/Range'
 import { DEFAULT_COUNT, nowSeconds } from '@kiku/domain/Library/Stats'
 import { coverUrl, type Listen, type Track } from '@kiku/domain/Library/Track'
+import { trackIdOf } from '@kiku/domain/Library/TrackRelease.id'
 import { OwnerProfile } from '@kiku/domain/Owner'
 import { OWNER_PLAYER } from '@kiku/domain/Player/Player.id'
 import { ScrobblerApi } from '@kiku/domain/ScrobblerApi.api'
@@ -401,6 +402,31 @@ export const KikuCoversHandlers = HttpApiBuilder.group(
                 : kiku.SetCover({ ...names, url: update.cover_url }).pipe(orDie),
             ])
           })
+          return { status: 'ok' as const }
+        }, Effect.scoped),
+        setTracks: Effect.fn(function* ({ payload }) {
+          const kiku = yield* asScrobbler
+          // Only the last update for a track counts.
+          const last = new Map(
+            payload.tracks.map((update) => [
+              trackIdOf({ artistName: update.artist_name, trackName: update.track_name }),
+              update,
+            ]),
+          )
+          // Each track is its own aggregate, so the commands run side by side.
+          yield* Effect.forEach(
+            last,
+            ([track, update]) =>
+              kiku
+                .SetTrackRelease({
+                  track,
+                  artistName: update.artist_name,
+                  trackName: update.track_name,
+                  releaseName: update.release_name,
+                })
+                .pipe(orDie),
+            { concurrency: 16 },
+          )
           return { status: 'ok' as const }
         }, Effect.scoped),
         missingCovers: Effect.fn(function* ({ query }) {

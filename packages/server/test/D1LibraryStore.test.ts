@@ -85,6 +85,12 @@ const library = Effect.gen(function* () {
     at(86_400 + 16, track('E', 'v', { releaseName: 'Five' }), 2),
     at(86_400 + 17, track('E', 'v')),
   ])
+  // A listen without a release reads as on the owner's release for its track;
+  // a listen with one keeps it.
+  yield* store.setTrackRelease({ artistName: 'E', trackName: 'v', releaseName: 'Five' })
+  yield* store.setTrackRelease({ artistName: 'A', trackName: 'x', releaseName: 'Other' })
+  yield* store.setTrackRelease({ artistName: 'B', trackName: 'x', releaseName: 'Gone' })
+  yield* store.setTrackRelease({ artistName: 'B', trackName: 'x', releaseName: null })
   yield* store.setCover({ artistName: 'C', releaseName: 'Three', url: 'https://me.test/c.png' })
   yield* store.saveLookup({
     artistName: 'C',
@@ -144,21 +150,27 @@ it.effect('D1 answers every read the way the stories assume', () =>
     expect(fromD1).toEqual(fromMemory)
     // Spot checks, so both cannot agree on a wrong answer.
     expect(fromD1.releases.items.map((r) => [r.releaseName, r.knownCover])).toEqual([
+      ['Five', null],
       ['One', null],
       ['Three', 'https://me.test/c.png'],
-      ['Five', null],
       ['Four', 'https://store.test/d.png'],
       ['Two', null],
     ])
     expect(fromD1.releases.items.map((r) => [r.releaseName, r.releaseMbid, r.pageUrl])).toEqual([
+      ['Five', OWN_MBID, null],
       ['One', null, null],
       ['Three', OWN_MBID, 'https://me.test/three'],
-      ['Five', OWN_MBID, null],
       ['Four', null, null],
       ['Two', OWN_MBID, null],
     ])
     expect(fromD1.recordings.items.find((r) => r.trackName === 'x')?.releaseMbid).toBe(OWN_MBID)
-    expect(fromD1.newest.map((l) => l.track.releaseMbid)).toEqual([null, OWN_MBID, null, OWN_MBID])
+    expect(fromD1.releases.items.map((r) => r.listenCount)).toEqual([2, 2, 2, 1, 1])
+    expect(fromD1.newest.map((l) => [l.track.releaseName, l.track.releaseMbid])).toEqual([
+      ['Five', OWN_MBID],
+      ['Five', OWN_MBID],
+      ['Four', null],
+      ['Three', OWN_MBID],
+    ])
     expect(fromD1.missing.items.map((r) => r.releaseName)).toEqual(['One'])
     expect(fromD1.toLookUp).toEqual([{ artistName: 'A', releaseName: 'One' }])
     expect(fromD1.after.map((l) => l.listenedAt)).toEqual([13, 12])

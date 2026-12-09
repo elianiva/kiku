@@ -10,7 +10,14 @@ export class ScrobblerApi extends Domain.Api(
   'ScrobblerApi',
   {
     model: Kiku,
-    commands: ['RecordListens', 'ReportPlayingNow', 'SetCover', 'SetRelease', 'RecordCoverLookup'],
+    commands: [
+      'RecordListens',
+      'ReportPlayingNow',
+      'SetCover',
+      'SetRelease',
+      'SetTrackRelease',
+      'RecordCoverLookup',
+    ],
     views: ['NowPlaying', 'KnownCover'],
     streams: [],
     queries: [

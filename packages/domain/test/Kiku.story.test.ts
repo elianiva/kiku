@@ -19,7 +19,10 @@ import {
   ListensRecorded,
   RecordListens,
 } from '../src/Library/RecordListens.command.ts'
+import { SetTrackRelease, TrackReleaseSet } from '../src/Library/SetTrackRelease.command.ts'
 import { TopReleases } from '../src/Library/TopReleases.query.ts'
+import { TrackRelease } from '../src/Library/TrackRelease.aggregate.ts'
+import { trackIdOf } from '../src/Library/TrackRelease.id.ts'
 import type { Listen } from '../src/Library/Track.ts'
 import { NotPermitted } from '../src/NotPermitted.rejection.ts'
 import { OWNER, OwnerProfile } from '../src/Owner.ts'
@@ -242,6 +245,48 @@ it.effect("the owner's release MBID gives a cover, and a field left out keeps it
     ),
     Story.provide(CurrentActor, owner),
     Story.when(new SetRelease({ release: id, ...release, releaseMbid: null })),
+    Story.rejected(new NotPermitted()),
+  )
+})
+
+it.effect("a listen without a release counts toward the owner's release for its track", () => {
+  const ref = TrackRelease.ref(trackIdOf({ artistName: 'Nightcord at 25:00', trackName: 'Ener' }))
+  const names = { artistName: 'Nightcord at 25:00', trackName: 'Ener' }
+  const set = (releaseName: string | null) =>
+    new SetTrackRelease({ track: trackIdOf(names), ...names, releaseName })
+  const releases = (expected: ReadonlyArray<readonly [string, number]>) =>
+    Story.query(
+      TopReleases,
+      { range: 'all_time', count: 10, offset: 0 },
+      (result) =>
+        JSON.stringify(result.ranked.items.map((r) => [r.releaseName, r.listenCount])) ===
+        JSON.stringify(expected),
+    )
+  const listens = [
+    listen(nowSeconds - 90, 'Ener', ''),
+    listen(nowSeconds - 60, 'Ener', 'Sekai'),
+    listen(nowSeconds - 30, 'Kuyamu', ''),
+  ]
+  return story(
+    Story.clock(NOW),
+    Story.provide(CurrentActor, scrobbler(pano)),
+    Story.when(new RecordListens({ day, listens })),
+    Story.then(dayRef, new ListensRecorded({ listens, tokenId: pano, insertedAt: nowSeconds })),
+    releases([['Sekai', 1]]),
+    Story.when(set('Untitled')),
+    Story.then(ref, new TrackReleaseSet({ ...names, releaseName: 'Untitled' })),
+    Story.when(set('Untitled')),
+    Story.then(ref),
+    // The listen that named Sekai keeps it.
+    releases([
+      ['Sekai', 1],
+      ['Untitled', 1],
+    ]),
+    Story.when(set(null)),
+    Story.then(ref, new TrackReleaseSet({ ...names, releaseName: null })),
+    releases([['Sekai', 1]]),
+    Story.provide(CurrentActor, owner),
+    Story.when(set('Untitled')),
     Story.rejected(new NotPermitted()),
   )
 })

@@ -484,3 +484,48 @@ test('the owner backfills release MBIDs, album pages, and covers in one call', a
     status: 401,
   })
 })
+
+test('the owner names the release of tracks scrobbled without one, which lights up its cover', async () => {
+  const bare = (at: number, trackName: string) => ({
+    listened_at: at,
+    track_metadata: { artist_name: 'A', track_name: trackName },
+  })
+  await submit({ listen_type: 'import', payload: [bare(10, 'x'), bare(11, 'x'), bare(12, 'y')] })
+  // The cover is staged first, as the owner's tools did, and attaches to nothing yet.
+  await post('/kiku/releases', {
+    releases: [{ artist_name: 'A', release_name: 'Album', cover_url: 'https://img.test/a.png' }],
+  })
+  await settled('/user/elianiva/listen-count').toMatchObject({ payload: { count: 3 } })
+  expect((await call('/stats/user/elianiva/releases')).body.payload.total_release_count).toBe(0)
+
+  expect(
+    await post('/kiku/tracks', {
+      tracks: [
+        { artist_name: 'A', track_name: 'x', release_name: 'Wrong' },
+        { artist_name: 'A', track_name: 'x', release_name: 'Album' },
+      ],
+    }),
+  ).toEqual({ status: 200, body: { status: 'ok' } })
+  await expect.poll(releaseCovers, { timeout: 5000, interval: 20 }).toEqual({
+    'A/Album': 'https://img.test/a.png',
+  })
+  expect(
+    (await call('/user/elianiva/listens')).body.payload.listens.map(
+      (l: { track_metadata: { track_name: string; release_name: string | null } }) => [
+        l.track_metadata.track_name,
+        l.track_metadata.release_name,
+      ],
+    ),
+  ).toEqual([
+    ['y', null],
+    ['x', 'Album'],
+    ['x', 'Album'],
+  ])
+
+  expect(
+    await post('/kiku/tracks', {
+      tracks: [{ artist_name: 'A', track_name: 'x', release_name: '' }],
+    }),
+  ).toMatchObject({ status: 400 })
+  expect(await post('/kiku/tracks', { tracks: [] }, 'Token wrong')).toMatchObject({ status: 401 })
+})

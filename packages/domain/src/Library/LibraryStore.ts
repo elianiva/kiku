@@ -5,6 +5,7 @@ import * as Layer from 'effect/Layer'
 import * as Schema from 'effect/Schema'
 import type { Window } from './Range.ts'
 import { listenKey, recordingMsidOf, Track, type Listen } from './Track.ts'
+import { trackIdOf } from './TrackRelease.id.ts'
 
 /** A release, named by its artist and title as scrobblers send them. */
 export const Release = Schema.Struct({ artistName: Schema.String, releaseName: Schema.String })
@@ -79,6 +80,13 @@ export type Cover = Release & Readonly<{ url: string | null }>
 /** The owner's release MBID and album page for one release. Both `null` removes the entry. */
 export type ReleaseInfo = Release & Readonly<{ releaseMbid: string | null; pageUrl: string | null }>
 
+/** The owner's release for one track. `releaseName: null` removes it. */
+export type TrackReleaseInfo = Readonly<{
+  artistName: string
+  trackName: string
+  releaseName: string | null
+}>
+
 /** A finished search for a release's cover. `url: null` means it found nothing. */
 export type Lookup = Release & Readonly<{ url: string | null; at: number }>
 
@@ -86,7 +94,9 @@ type Op<A> = Effect.Effect<A, never, RuntimeContext>
 
 /**
  * Where the library lives outside the model. The owner's release MBID wins
- * over the one in the listens on every read, while the listens keep theirs. The `ListenLog` and `CoverLog`
+ * over the one in the listens on every read, and a listen without a release
+ * name reads as on the owner's release for its track, while the listens keep
+ * what the scrobbler sent. The `ListenLog`, `CoverLog`, and `TrackReleaseLog`
  * projections write through this port, and the queries read through it, so a
  * story runs both against memory and the server against D1. Writes are
  * idempotent: a projection that runs again changes nothing. Every method needs
@@ -102,6 +112,7 @@ export class LibraryStore extends Context.Service<
     ) => Op<void>
     readonly setCover: (cover: Cover) => Op<void>
     readonly setRelease: (release: ReleaseInfo) => Op<void>
+    readonly setTrackRelease: (track: TrackReleaseInfo) => Op<void>
     readonly saveLookup: (lookup: Lookup) => Op<void>
     readonly listens: (query: ListenQuery) => Op<ReadonlyArray<StoredListen>>
     readonly summary: Op<ListenSummary>
@@ -142,6 +153,16 @@ const memoryLibrary = () => {
   const covers = new Map<string, string>()
   const lookups = new Map<string, Lookup>()
   const infos = new Map<string, ReleaseInfo>()
+  const trackReleases = new Map<string, string>()
+
+  /** Every listen, a listen without a release name on the owner's release for its track. */
+  const stored = () =>
+    [...listens.values()].map((l) => {
+      const owned = trackReleases.get(trackIdOf(l.track))
+      return hasRelease(l.track.releaseName) || owned === undefined
+        ? l
+        : { ...l, track: { ...l.track, releaseName: owned } }
+    })
 
   const knownCover = (release: Release) =>
     covers.get(releaseId(release)) ?? lookups.get(releaseId(release))?.url ?? null
@@ -150,7 +171,7 @@ const memoryLibrary = () => {
     (release === null ? undefined : infos.get(releaseId(release))?.releaseMbid) ??
     maxOf(group.map((l) => l.track.releaseMbid))
   const inWindow = (window: Window) =>
-    [...listens.values()].filter((l) => l.listenedAt >= window.from && l.listenedAt <= window.to)
+    stored().filter((l) => l.listenedAt >= window.from && l.listenedAt <= window.to)
   const groups = <K extends string>(
     items: ReadonlyArray<StoredListen>,
     key: (l: StoredListen) => K,
@@ -187,7 +208,7 @@ const memoryLibrary = () => {
           compare(a.release.artistName, b.release.artistName),
       )
   const withoutCover = () =>
-    releases([...listens.values()]).filter(
+    releases(stored()).filter(
       ({ release, group }) => mbidOf(release, group) === null && knownCover(release) === null,
     )
 
@@ -210,10 +231,15 @@ const memoryLibrary = () => {
         if (info.releaseMbid === null && info.pageUrl === null) infos.delete(releaseId(info))
         else infos.set(releaseId(info), info)
       }),
+    setTrackRelease: (info) =>
+      Effect.sync(() => {
+        if (info.releaseName === null) trackReleases.delete(trackIdOf(info))
+        else trackReleases.set(trackIdOf(info), info.releaseName)
+      }),
     saveLookup: (lookup) => Effect.sync(() => void lookups.set(releaseId(lookup), lookup)),
     listens: ({ after, before, count }) =>
       Effect.sync(() => {
-        const all = [...listens.values()].sort(newestFirst)
+        const all = stored().sort(newestFirst)
         const chosen =
           after !== undefined
             ? all.filter((l) => l.listenedAt > after).slice(-count)

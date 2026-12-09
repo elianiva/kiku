@@ -1,17 +1,18 @@
-import { Story } from 'effect/ui/testing'
-import { expect, test } from 'vitest'
+import { NotSignedIn } from '@kiku/domain/OwnerSession.middleware'
 import { TokenId } from '@kiku/domain/Token/Token.id'
-import { Main, Message, revoke } from './main.ts'
+import { Effect } from 'effect'
+import { HtmlLocator, HtmlScene } from 'effect/ui/html/testing'
+import { Story } from 'effect/ui/testing'
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
+import { Main, MainNoDeps, Message, revoke } from './main.ts'
+
+const queries = ['profile', 'tokens', 'playing', 'listens', 'latest', 'total'] as const
+const stats = ['activity', 'artists', 'releases', 'recordings'] as const
+const others = [...queries, ...stats].filter((name) => name !== 'tokens')
 
 /** The page with every query still loading: these stories drive `update` only. */
-const start = () => {
-  const queries = ['profile', 'tokens', 'playing', 'listens', 'latest', 'total'] as const
-  const stats = ['activity', 'artists', 'releases', 'recordings'] as const
-  return [...queries, ...stats].reduce(
-    (story, name) => story.keepPending(name),
-    Story.start(Main, {}),
-  )
-}
+const start = () =>
+  [...queries, ...stats].reduce((story, name) => story.keepPending(name), Story.start(Main, {}))
 
 test('a created token shows once and clears the label', () => {
   const story = start()
@@ -68,4 +69,35 @@ test('older, newer, and latest walk the listen pages back to the newest one', ()
   step(Message.ClickedOlder({ before: 200 }))
   step(Message.ClickedLatest())
   expect(story.model.pages).toEqual([])
+})
+
+describe('the token list', () => {
+  // The Scrobbler section shows this origin's ListenBrainz URL.
+  beforeAll(() => vi.stubGlobal('location', { origin: 'https://kiku.test' }))
+  afterAll(() => vi.unstubAllGlobals())
+
+  test('asks to sign in only when Access refused it, and offers Reload either way', () =>
+    Effect.gen(function* () {
+      const signedOut = others.reduce(
+        (scene, name) => scene.keepPending(name),
+        yield* HtmlScene.make(MainNoDeps, {}),
+      )
+      signedOut
+        .loadFailed('tokens', { _tag: 'Denied', error: new NotSignedIn() })
+        .expect(HtmlLocator.role('alert'))
+        .toHaveText(/Sign in with Cloudflare Access/)
+        .expect(HtmlLocator.role('link', { name: 'Reload' }))
+        .toExist()
+
+      const broken = others.reduce(
+        (scene, name) => scene.keepPending(name),
+        yield* HtmlScene.make(MainNoDeps, {}),
+      )
+      broken
+        .loadFailed('tokens', { _tag: 'Unknown' })
+        .expect(HtmlLocator.role('alert'))
+        .toHaveText(/Could not load the tokens/)
+        .expect(HtmlLocator.role('link', { name: 'Reload' }))
+        .toExist()
+    }).pipe(Effect.scoped, Effect.runPromise))
 })

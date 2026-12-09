@@ -6,7 +6,7 @@ import { releaseIdOf } from '@kiku/domain/Cover/ReleaseCover.id'
 import { coverUrl } from '@kiku/domain/Library/Track'
 import { OWNER_PLAYER } from '@kiku/domain/Player/Player.id'
 import { TokenId } from '@kiku/domain/Token/Token.id'
-import { Effect, Layer, Option, Redacted, Schema } from 'effect'
+import { Cause, Effect, Layer, Option, Redacted, Schema } from 'effect'
 import { AsyncResult } from 'effect/reactivity'
 import { Command, Component, Head, UiSchema } from 'effect/ui'
 import { Html } from 'effect/ui/html'
@@ -67,6 +67,15 @@ const SIGN_IN = 'Sign in with Cloudflare Access as the owner.'
 /** What the page says when a call fails: only a missing sign-in needs the owner to act. */
 const reasonOf = (error: { readonly _tag: string }, fallback: string) =>
   error._tag === 'NotSignedIn' ? SIGN_IN : fallback
+
+/** Whether a live read failed because the server refused the Access sign-in. */
+const signedOut = (
+  cause: Cause.Cause<{ readonly _tag: string; readonly error?: { readonly _tag: string } }>,
+) =>
+  Option.exists(
+    Cause.findErrorOption(cause),
+    (failure) => failure._tag === 'Denied' && failure.error?._tag === 'NotSignedIn',
+  )
 
 /**
  * Issue a token. The browser makes the secret and sends only its hash, so the
@@ -760,6 +769,22 @@ const recent = MainDef.fragment((h, pages: ReadonlyArray<number>) => {
     )
 })
 
+/**
+ * An error, with a Reload link when loading the page again can fix it. The
+ * link is a real navigation, so Cloudflare Access renews the sign-in on the way.
+ */
+const failure = MainDef.fragment((h, reason: string, reload: boolean) =>
+  h.div
+    .class(styles.failure)
+    .attr('role', 'alert')
+    .children(
+      h.p.class(styles.alert).children(reason),
+      // An empty href is this page's own URL.
+      reload &&
+        h.a.class(classes(styles.primary, styles.reload)).attr('href', '').children('Reload'),
+    ),
+)
+
 /** A value with a Copy button that says Copied for a moment after it works. */
 const copyRow = MainDef.fragment((h, what: Copyable, text: string, copied: Copyable | null) =>
   h.div.class(styles.copyRow).children(
@@ -824,11 +849,13 @@ const setup = MainDef.fragment((h, model: typeof Model.Type) => {
               h.p.children(`Copy the token for ${model.created.label} now. Kiku shows it once.`),
               copyRow(h, 'token', model.created.token, copied),
             ),
-        model.error !== null && h.p.class(styles.alert).attr('role', 'alert').children(model.error),
+        model.error !== null && failure(h, model.error, model.error === SIGN_IN),
         AsyncResult.match(h.queries.tokens, {
           onInitial: () => null,
-          // Access lets only the owner reach this page, so a refusal means the sign-in ended.
-          onFailure: () => h.p.class(styles.alert).attr('role', 'alert').children(SIGN_IN),
+          onFailure: ({ cause }) =>
+            signedOut(cause)
+              ? failure(h, SIGN_IN, true)
+              : failure(h, 'Could not load the tokens.', true),
           onSuccess: ({ value }) => {
             const tokens = Option.match(value.state, { onNone: () => [], onSome: (s) => s.tokens })
             return tokens.length === 0
@@ -882,8 +909,8 @@ const setup = MainDef.fragment((h, model: typeof Model.Type) => {
   )
 })
 
-/** The owner's page: listening stats, recent listens, and scrobbler setup. */
-export const Main = MainDef.make({
+/** The owner's page without its Layers, for Scenes: listening stats, recent listens, and scrobbler setup. */
+export const MainNoDeps = MainDef.make({
   init: () => ({
     range: 'month' as const,
     pages: [],
@@ -942,4 +969,9 @@ export const Main = MainDef.make({
               ),
           ),
       ),
-}).pipe(Component.provide(Layer.mergeAll(Kiku.layer, CreateToken.layer, CopyText.layer)))
+})
+
+/** The owner's page with the services its Commands and queries use. */
+export const Main = MainNoDeps.pipe(
+  Component.provide(Layer.mergeAll(Kiku.layer, CreateToken.layer, CopyText.layer)),
+)

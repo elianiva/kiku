@@ -17,6 +17,7 @@ import {
   Equalizer,
   Placeholder,
   RankedList,
+  AlbumName,
   Shelf,
   Tracklist,
   bucketLabel,
@@ -534,7 +535,9 @@ const specs = MainDef.fragment((h) => {
               .children(Cover(h, coverUrl(r.knownCover, r.releaseMbid), r.releaseName, 'fill')),
           ),
         ),
-      topReleases[0] === undefined ? null : h.b.children(topReleases[0].releaseName),
+      topReleases[0] === undefined
+        ? null
+        : h.b.children(AlbumName(h, topReleases[0].releaseName, topReleases[0].pageUrl)),
     ),
     tile(
       styles.n25,
@@ -667,6 +670,7 @@ const shelf = MainDef.fragment((h, range: Range) =>
             detail: r.artistName,
             count: r.listenCount,
             cover: coverUrl(r.knownCover, r.releaseMbid),
+            page: r.pageUrl,
           })),
         ),
     }),

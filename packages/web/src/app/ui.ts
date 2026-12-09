@@ -664,6 +664,13 @@ export const styles = {
     '& small': { ...mono, fontSize: '0.68rem', fontWeight: 'medium', letterSpacing: '0' },
   }),
   jewelName: css({ ...twoLines, fontSize: '1.05rem', fontWeight: '800', lineHeight: '1.2' }),
+  albumLink: css({
+    borderRadius: 'sm',
+    textDecorationThickness: '2px',
+    textUnderlineOffset: '3px',
+    _hover: { textDecorationLine: 'underline' },
+    _focusVisible: focus,
+  }),
 
   // Top tracks as a CD's tracklist.
   tracklist: css({ display: 'flex', flexDirection: 'column' }),
@@ -1162,8 +1169,19 @@ export const Tracklist = <M>(h: Html.H<M>, items: ReadonlyArray<RankedItem>) =>
         ),
       )
 
-/** An album on the shelf. */
-export type ShelfItem = RankedItem & Readonly<{ cover: string | null }>
+/** An album on the shelf. `page` is the owner's album page. */
+export type ShelfItem = RankedItem & Readonly<{ cover: string | null; page: string | null }>
+
+/** An album's name, linked to its page in a new tab when the owner set one. */
+export const AlbumName = <M>(h: Html.H<M>, name: string, page: string | null) =>
+  page === null
+    ? name
+    : h.a
+        .class(styles.albumLink)
+        .attr('href', page)
+        .attr('target', '_blank')
+        .attr('rel', 'noreferrer')
+        .children(name)
 
 const tones = [styles.vbs, styles.miku, styles.wxs, styles.leo, styles.mmj, styles.n25]
 
@@ -1195,7 +1213,10 @@ export const Shelf = <M>(h: Html.H<M>, items: ReadonlyArray<ShelfItem>) =>
                 ),
               ),
               h.div.children(
-                h.p.class(styles.jewelName).attr('title', item.name).children(item.name),
+                h.p
+                  .class(styles.jewelName)
+                  .attr('title', item.name)
+                  .children(AlbumName(h, item.name, item.page)),
                 item.detail !== null &&
                   h.p.class(classes(styles.detail, styles.ellipsis)).children(item.detail),
                 h.p

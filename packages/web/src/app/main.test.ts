@@ -73,10 +73,12 @@ test('older, newer, and latest walk the listen pages back to the newest one', ()
 
 describe('the token list', () => {
   // The Scrobbler section shows this origin's ListenBrainz URL.
-  beforeAll(() => vi.stubGlobal('location', { origin: 'https://kiku.test' }))
+  beforeAll(() =>
+    vi.stubGlobal('location', { origin: 'https://kiku.test', href: 'https://kiku.test/' }),
+  )
   afterAll(() => vi.unstubAllGlobals())
 
-  test('asks to sign in only when Access refused it, and offers Reload either way', () =>
+  test('offers Sign in again when Access refused it, and Reload otherwise', () =>
     Effect.gen(function* () {
       const signedOut = others.reduce(
         (scene, name) => scene.keepPending(name),
@@ -85,9 +87,9 @@ describe('the token list', () => {
       signedOut
         .loadFailed('tokens', { _tag: 'Denied', error: new NotSignedIn() })
         .expect(HtmlLocator.role('alert'))
-        .toHaveText(/Sign in with Cloudflare Access/)
-        .expect(HtmlLocator.role('link', { name: 'Reload' }))
-        .toExist()
+        .toHaveText(/did not accept this sign-in/)
+        .expect(HtmlLocator.role('link', { name: 'Sign in again' }))
+        .toHaveAttribute('href', '/cdn-cgi/access/logout?returnTo=https%3A%2F%2Fkiku.test%2F')
 
       const broken = others.reduce(
         (scene, name) => scene.keepPending(name),

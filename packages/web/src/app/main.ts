@@ -62,7 +62,7 @@ export const Message = UiSchema.TaggedEnum({
 })
 export type Message = typeof Message.Type
 
-const SIGN_IN = 'Sign in with Cloudflare Access as the owner.'
+const SIGN_IN = 'Cloudflare Access did not accept this sign-in.'
 
 /** What the page says when a call fails: only a missing sign-in needs the owner to act. */
 const reasonOf = (error: { readonly _tag: string }, fallback: string) =>
@@ -770,18 +770,28 @@ const recent = MainDef.fragment((h, pages: ReadonlyArray<number>) => {
 })
 
 /**
- * An error, with a Reload link when loading the page again can fix it. The
- * link is a real navigation, so Cloudflare Access renews the sign-in on the way.
+ * An error, with the link that can fix it. Reload loads the page again. Sign in
+ * again ends the Access session first, because a reload keeps a token Access
+ * still accepts but the Worker refuses; Access then asks for a new sign-in and
+ * returns to this page.
  */
-const failure = MainDef.fragment((h, reason: string, reload: boolean) =>
+const failure = MainDef.fragment((h, reason: string, fix: 'reload' | 'signIn' | null) =>
   h.div
     .class(styles.failure)
     .attr('role', 'alert')
     .children(
       h.p.class(styles.alert).children(reason),
-      // An empty href is this page's own URL.
-      reload &&
-        h.a.class(classes(styles.primary, styles.reload)).attr('href', '').children('Reload'),
+      fix !== null &&
+        h.a
+          .class(classes(styles.primary, styles.reload))
+          .attr(
+            'href',
+            fix === 'signIn'
+              ? `/cdn-cgi/access/logout?returnTo=${encodeURIComponent(location.href)}`
+              : // An empty href is this page's own URL.
+                '',
+          )
+          .children(fix === 'signIn' ? 'Sign in again' : 'Reload'),
     ),
 )
 
@@ -849,13 +859,13 @@ const setup = MainDef.fragment((h, model: typeof Model.Type) => {
               h.p.children(`Copy the token for ${model.created.label} now. Kiku shows it once.`),
               copyRow(h, 'token', model.created.token, copied),
             ),
-        model.error !== null && failure(h, model.error, model.error === SIGN_IN),
+        model.error !== null && failure(h, model.error, model.error === SIGN_IN ? 'signIn' : null),
         AsyncResult.match(h.queries.tokens, {
           onInitial: () => null,
           onFailure: ({ cause }) =>
             signedOut(cause)
-              ? failure(h, SIGN_IN, true)
-              : failure(h, 'Could not load the tokens.', true),
+              ? failure(h, SIGN_IN, 'signIn')
+              : failure(h, 'Could not load the tokens.', 'reload'),
           onSuccess: ({ value }) => {
             const tokens = Option.match(value.state, { onNone: () => [], onSome: (s) => s.tokens })
             return tokens.length === 0

@@ -26,6 +26,12 @@ export type AccessSettings = Readonly<{
 
 const Claims = Schema.Struct({ email: Schema.String, exp: Schema.Int })
 
+/** Refuse the sign-in, and log why: the owner sees only `NotSignedIn`. */
+const refuse = (reason: string) =>
+  Effect.logWarning(`Access sign-in refused: ${reason}`).pipe(
+    Effect.andThen(Effect.fail(new NotSignedIn())),
+  )
+
 /**
  * Whether a request carries the owner's Cloudflare Access sign-in. Access
  * signs the owner in at the edge and forwards `Cf-Access-Jwt-Assertion`; the
@@ -39,14 +45,14 @@ export const verifyOwner = Effect.fn(function* (
   headers: Headers.Headers,
 ) {
   const token = Headers.get(headers, 'cf-access-jwt-assertion')
-  if (Option.isNone(token)) return yield* new NotSignedIn()
+  if (Option.isNone(token)) return yield* refuse('the request has no Access token')
   const { claims } = yield* Jwt.verifyWithKeySet(Claims, token.value, {
     issuer: settings.teamDomain,
     audience: settings.aud,
     algorithms: ['RS256'],
-  }).pipe(Effect.mapError(() => new NotSignedIn()))
+  }).pipe(Effect.catch((error) => refuse(error.message)))
   if (claims.email.toLowerCase() !== settings.ownerEmail.toLowerCase()) {
-    return yield* new NotSignedIn()
+    return yield* refuse('the Access token is for another email')
   }
   return claims.exp * 1000
 })

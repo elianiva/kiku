@@ -6,18 +6,30 @@ const focus = { outline: '2px solid', outlineColor: 'var(--tone)', outlineOffset
 
 const mono = { fontFamily: 'mono', fontVariantNumeric: 'tabular-nums' } as const
 
+/** Two lines at most, then an ellipsis. */
+const twoLines = {
+  display: '-webkit-box',
+  WebkitBoxOrient: 'vertical',
+  WebkitLineClamp: '2',
+  overflow: 'hidden',
+} as const
+
+/**
+ * The page is a CD's liner notes: a catalog strip, a jewel case for the
+ * playing track, a spec sheet of numbers, obi strips on the top albums, and
+ * a tracklist. Each section takes one Sekai unit color for its accents.
+ */
 export const styles = {
   shell: css({ minH: '100vh', bg: 'paper', '--tone': '{colors.vbsTone}' }),
   header: css({
     position: 'sticky',
     top: '0',
-    zIndex: '2',
+    zIndex: '3',
     display: 'flex',
     alignItems: 'center',
-    gap: '3',
+    gap: { base: '3', md: '5' },
     h: '16',
-    px: { base: '4', lg: '6' },
-    borderBottom: '1px solid {colors.line}',
+    px: { base: '4', lg: '8' },
     bg: 'rgb(255 251 252 / 88%)',
     backdropFilter: 'blur(10px)',
     '@media (max-width: 359px)': { px: '3', gap: '2' },
@@ -25,88 +37,107 @@ export const styles = {
   brand: css({
     display: 'flex',
     alignItems: 'center',
-    gap: '2',
+    gap: '2.5',
     flexShrink: '0',
     fontSize: '1.5rem',
-    fontWeight: '800',
+    fontWeight: '900',
     letterSpacing: '-0.03em',
+    lineHeight: '1',
   }),
   // The range buttons need the room on the narrowest phones; the logo stays.
-  wordmark: css({ '@media (max-width: 359px)': { srOnly: true } }),
-  logo: css({
-    w: { base: '8', sm: '10' },
-    h: { base: '8', sm: '10' },
-    animation: 'bob 3s ease-in-out infinite',
-    _motionReduce: { animation: 'none' },
+  wordmark: css({
+    display: 'flex',
+    alignItems: 'baseline',
+    gap: '1.5',
+    '@media (max-width: 359px)': { srOnly: true },
+    // 聞く: "to listen", what kiku means.
+    '& small': {
+      display: { base: 'none', sm: 'inline' },
+      color: 'vbsTone',
+      fontSize: '0.8rem',
+      fontWeight: '700',
+      letterSpacing: '0.05em',
+    },
   }),
-  slash: css({ display: { base: 'none', sm: 'inline' }, color: 'vbsSoft' }),
-  user: css({
+  // The mascot bobs, and turns to look when the pointer comes near.
+  logo: css({
+    w: { base: '9', sm: '11' },
+    h: { base: '9', sm: '11' },
+    animation: 'bob 3s ease-in-out infinite',
+    transition: 'rotate 300ms cubic-bezier(.34,1.56,.64,1)',
+    _hover: { rotate: '-14deg' },
+    _motionReduce: { animation: 'none', transition: 'none' },
+  }),
+  // The spine text of a CD: catalog number, owner, and month.
+  catalog: css({
     ...mono,
-    display: { base: 'none', sm: 'inline' },
-    color: 'muted',
-    fontSize: '0.8rem',
+    display: { base: 'none', lg: 'block' },
+    color: 'faint',
+    fontSize: '0.72rem',
+    letterSpacing: '0.1em',
+    whiteSpace: 'nowrap',
   }),
   ellipsis: css({ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
 
-  segmented: css({
-    display: 'flex',
-    gap: '0.5',
-    ml: 'auto',
-    p: '0.5',
-    borderRadius: 'full',
-    bg: 'vbsWash',
-  }),
+  // The range picker as a tracklist: the chosen range is the one playing.
+  segmented: css({ display: 'flex', gap: { base: '3', sm: '6' }, ml: 'auto' }),
   segment: css({
-    px: { base: '2', sm: '4' },
-    h: { base: '8', sm: '9' },
-    borderRadius: 'full',
-    color: 'muted',
-    fontSize: { base: '0.85rem', sm: '1rem' },
-    '@media (max-width: 399px)': { px: '1.5', fontSize: '0.8rem' },
-    fontWeight: 'semibold',
-    whiteSpace: 'nowrap',
-    cursor: 'pointer',
-    transition: 'background 120ms ease, color 120ms ease',
-    _hover: { color: 'vbsTone' },
-    '&[aria-pressed=true], &[aria-pressed=true]:hover': {
-      bg: 'white',
-      color: 'vbsTone',
-      boxShadow: '0 1px 2px rgb(224 17 95 / 18%)',
-    },
-    _focusVisible: focus,
-  }),
-
-  // The dashboard: one grid, edge to edge, with hairlines between its cells.
-  dash: css({
-    display: 'grid',
-    gridTemplateColumns: 'repeat(12, minmax(0, 1fr))',
-    gap: '1px',
-    bg: 'line',
-    borderBottom: '1px solid {colors.line}',
-  }),
-  cell: css({
     position: 'relative',
     display: 'flex',
+    alignItems: 'center',
+    gap: '1.5',
+    h: '9',
+    color: 'muted',
+    fontSize: { base: '0.9rem', sm: '1.05rem' },
+    fontWeight: '700',
+    whiteSpace: 'nowrap',
+    cursor: 'pointer',
+    transition: 'color 150ms ease',
+    // An underline that draws in from the left.
+    _after: {
+      content: '""',
+      position: 'absolute',
+      left: '0',
+      right: '0',
+      bottom: '0.5',
+      h: '2px',
+      borderRadius: 'full',
+      bg: 'vbsTone',
+      transform: 'scaleX(0)',
+      transformOrigin: 'left',
+      transition: 'transform 250ms cubic-bezier(.34,1.56,.64,1)',
+    },
+    _hover: { color: 'ink', _after: { transform: 'scaleX(0.35)' } },
+    '&[aria-pressed=true]': { color: 'ink', _after: { transform: 'scaleX(1)' } },
+    '& [data-n]': {
+      ...mono,
+      display: { base: 'none', sm: 'inline' },
+      color: 'faint',
+      fontSize: '0.7rem',
+      fontWeight: '500',
+    },
+    _focusVisible: focus,
+    '@media (max-width: 399px)': { fontSize: '0.82rem' },
+  }),
+
+  page: css({ maxW: '1440px', mx: 'auto', px: { base: '4', lg: '8' }, pb: '20' }),
+  // Sections hang below an ink rule, like the blocks of a printed insert.
+  section: css({
+    display: 'flex',
     flexDirection: 'column',
-    gap: '3',
-    gridColumn: 'span 12',
-    p: { base: '4', lg: '5' },
-    bg: 'var(--cell, {colors.paper})',
+    gap: { base: '5', lg: '7' },
+    mt: { base: '16', lg: '28' },
     minW: '0',
   }),
-  kpi: css({ gridColumn: { base: 'span 6', md: 'span 4', xl: 'span 2' }, gap: '0.5' }),
-  chartCell: css({ gridColumn: { lg: 'span 8' } }),
-  nowCell: css({ gridColumn: { lg: 'span 4' } }),
-  third: css({ gridColumn: { md: 'span 6', lg: 'span 4' } }),
-  // Two lists share a row on tablets, so the third takes a row of its own.
-  lastThird: css({ gridColumn: { lg: 'span 4' } }),
-  // The footer pager links here; the margin keeps the title clear of the sticky header.
-  recentCell: css({ gridColumn: { lg: 'span 8' }, scrollMarginTop: '20' }),
-  setupCell: css({ gridColumn: { lg: 'span 4' }, gap: '4' }),
-  filled: css({ '--cell': 'var(--wash)' }),
+  // Two columns on wide screens: the wider one first.
+  split: css({
+    display: 'grid',
+    gridTemplateColumns: { base: 'minmax(0, 1fr)', lg: 'minmax(0, 7fr) minmax(0, 5fr)' },
+    columnGap: { lg: '14' },
+  }),
   waiting: css({ opacity: '0.55', transition: 'opacity 150ms ease' }),
 
-  // One Sekai unit color per cell. Labels, ranks, bars, and fills inside use it.
+  // One Sekai unit color per section. Labels, ranks, bars, and fills inside use it.
   miku: css({
     '--tone': '{colors.mikuTone}',
     '--soft': '{colors.mikuSoft}',
@@ -145,32 +176,210 @@ export const styles = {
     justifyContent: 'space-between',
     gap: '3',
   }),
-  // Section titles: big, round, and in the cell's color.
-  label: css({
-    color: 'var(--tone)',
-    fontSize: { base: '1.2rem', lg: '1.35rem' },
-    fontWeight: '800',
-    letterSpacing: '-0.02em',
+  // A section's place on the record: side A holds the stats, side B the log and setup.
+  side: css({
+    ...mono,
+    alignSelf: 'center',
+    px: '2.5',
+    py: '1',
+    borderRadius: 'full',
+    bg: 'var(--tone)',
+    color: 'white',
+    fontSize: '0.75rem',
+    fontWeight: 'medium',
     lineHeight: '1.2',
+  }),
+  colophon: css({
+    ...mono,
+    display: 'flex',
+    justifyContent: 'space-between',
+    gap: '4',
+    mt: { base: '20', lg: '32' },
+    color: 'faint',
+    fontSize: '0.72rem',
+    letterSpacing: '0.1em',
+  }),
+  titleGroup: css({ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '3' }),
+  // Section titles: big, heavy, and tight.
+  label: css({
+    fontSize: { base: '1.9rem', lg: '2.6rem' },
+    fontWeight: '900',
+    letterSpacing: '-0.035em',
+    lineHeight: '1',
     whiteSpace: 'nowrap',
   }),
-  kpiLabel: css({ color: 'var(--tone)', fontSize: '1rem', fontWeight: '700' }),
-  aside: css({ ...mono, color: 'faint', fontSize: '0.85rem' }),
-  kpiValue: css({
-    fontSize: { base: '2.4rem', lg: '3.1rem' },
+  // The small print next to a title, such as the range it covers.
+  caption: css({
+    ...mono,
+    color: 'var(--tone)',
+    fontSize: '0.75rem',
+    fontWeight: 'medium',
+    letterSpacing: '0.08em',
+    textTransform: 'uppercase',
+  }),
+  aside: css({ ...mono, color: 'muted', fontSize: '0.85rem' }),
+
+  // The playing track: a jewel case with its disc slid out, and the title set huge.
+  hero: css({
+    position: 'relative',
+    display: 'grid',
+    gridTemplateColumns: { base: 'minmax(0, 1fr)', lg: 'minmax(0, 6fr) minmax(0, 5fr)' },
+    alignItems: 'center',
+    gap: { base: '8', lg: '14' },
+    py: { base: '6', lg: '10' },
+  }),
+  // The playing track: a smaller case beside its title.
+  nowBlock: css({
+    display: 'grid',
+    gridTemplateColumns: {
+      base: '7rem minmax(0, 1fr)',
+      sm: '10rem minmax(0, 1fr)',
+      xl: '12rem minmax(0, 1fr)',
+    },
+    alignItems: 'center',
+    gap: { base: '4', lg: '6' },
+  }),
+  // The five listens before it, as big rows.
+  justPlayed: css({ display: 'flex', flexDirection: 'column', gap: '3', minW: '0' }),
+  justRow: css({
+    display: 'grid',
+    gridTemplateColumns: '3rem minmax(0, 1fr) auto',
+    alignItems: 'center',
+    gap: '3',
+    py: '1.5',
+    '& > [aria-hidden]': { w: '12', h: '12', borderRadius: '6px', fontSize: '1.2rem' },
+  }),
+  justTitle: css({ fontSize: '1.15rem', fontWeight: '800', letterSpacing: '-0.01em' }),
+  disc: css({
+    position: 'relative',
+    overflowX: 'clip',
+    w: 'full',
+    maxW: 'none',
+    aspectRatio: '1',
+  }),
+  case: css({
+    position: 'absolute',
+    inset: '0 14% 0 0',
+    zIndex: '2',
+    borderRadius: '6px',
+    overflow: 'hidden',
+    boxShadow: '0 30px 50px -28px rgb(75 10 42 / 55%)',
+  }),
+  cd: css({
+    position: 'absolute',
+    // A square, so its box stays the same size while it spins.
+    top: '6%',
+    right: '0',
+    h: '88%',
+    aspectRatio: '1',
+    zIndex: '1',
+    borderRadius: 'full',
+    bg: 'radial-gradient(circle, {colors.paper} 0 7%, #d8cdd3 7.5% 8%, transparent 8.5%), conic-gradient(from 0deg, #e9e3ec, #c5f0ea, #f6d8ea, #fff3cc, #d4dcff, #e9e3ec)',
+  }),
+  spinning: css({ animation: 'spin 6s linear infinite', _motionReduce: { animation: 'none' } }),
+  obiNow: css({
+    position: 'absolute',
+    top: '0',
+    bottom: '0',
+    left: '0',
+    zIndex: '3',
+    w: '15%',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    py: '3',
+    bg: 'var(--tone)',
+    color: 'white',
+    writingMode: 'vertical-rl',
+    fontSize: { base: '0.6rem', sm: '0.8rem' },
     fontWeight: '900',
-    letterSpacing: '-0.045em',
+    letterSpacing: '0.12em',
+    borderRadius: '6px 0 0 6px',
+    '& small': { ...mono, fontSize: '0.7em', fontWeight: 'medium', letterSpacing: '0.04em' },
+  }),
+  nowText: css({ display: 'flex', flexDirection: 'column', gap: '2', minW: '0' }),
+  nowLabel: css({
+    display: 'flex',
+    alignItems: 'center',
+    gap: '2.5',
+    color: 'var(--tone)',
+    fontSize: { base: '0.95rem', sm: '1.1rem' },
+    fontWeight: '800',
+  }),
+  nowTrack: css({
+    fontSize: { base: '1.5rem', sm: '1.9rem', xl: '2.3rem' },
+    fontWeight: '900',
+    letterSpacing: '-0.035em',
+    lineHeight: '1',
+    overflowWrap: 'anywhere',
+  }),
+  nowArtist: css({ fontSize: { base: '1rem', lg: '1.2rem' }, fontWeight: '800' }),
+  nowAlbum: css({ color: 'muted', fontWeight: '600' }),
+  eq: css({ display: 'flex', alignItems: 'flex-end', gap: '3px', h: '4' }),
+  eqBar: css({
+    w: '4px',
+    h: 'full',
+    borderRadius: 'full',
+    bg: 'var(--tone)',
+    transformOrigin: 'bottom',
+    animation: 'eq 900ms ease-in-out infinite',
+    _motionReduce: { animation: 'none' },
+  }),
+
+  // The spec sheet: big numbers between hairlines, each misprinted in its unit color.
+  specs: css({
+    display: 'grid',
+    gridTemplateColumns: {
+      base: 'repeat(2, minmax(0, 1fr))',
+      md: 'repeat(3, minmax(0, 1fr))',
+      xl: 'repeat(6, minmax(0, 1fr))',
+    },
+    gap: { base: '2', lg: '3' },
+  }),
+  spec: css({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '1.5',
+    py: { base: '5', lg: '6' },
+    px: { base: '4', lg: '5' },
+    borderRadius: '20px',
+    bg: 'var(--wash)',
+    minW: '0',
+  }),
+  specValue: css({
+    fontSize: { base: '2.6rem', lg: '3.4rem' },
+    fontWeight: '900',
+    letterSpacing: '-0.05em',
     lineHeight: '1',
     fontVariantNumeric: 'tabular-nums',
+    textShadow: '0.045em 0.04em 0 var(--soft)',
   }),
-  kpiNote: css({ color: 'muted', fontSize: '0.95rem', fontWeight: '600' }),
+  specLabel: css({ color: 'var(--tone)', fontSize: '1rem', fontWeight: '800' }),
+  specNote: css({ color: 'muted', fontSize: '0.9rem', fontWeight: '600' }),
+
+  // Liner notes: a few sentences written from the numbers, with the key ones marked.
+  prose: css({
+    maxW: '38ch',
+    fontSize: { base: '1.2rem', lg: '1.4rem' },
+    fontWeight: '600',
+    lineHeight: '1.45',
+    '& b': { fontWeight: '900' },
+    '& mark': {
+      px: '0.15em',
+      borderRadius: '4px',
+      bg: 'var(--soft)',
+      color: 'ink',
+      fontWeight: '900',
+      boxDecorationBreak: 'clone',
+    },
+  }),
 
   chart: css({
     position: 'relative',
     display: 'flex',
     alignItems: 'flex-end',
     gap: '3px',
-    h: '48',
+    h: '44',
     mt: '4',
   }),
   column: css({
@@ -181,6 +390,7 @@ export const styles = {
     h: 'full',
     minW: '0',
     cursor: 'default',
+    '&[data-peak] > [data-bar]': { bg: 'var(--tone)' },
     _hover: {
       '& > [data-bar]': { bg: 'var(--tone)' },
       '& > [data-tip]': { opacity: '1', transform: 'translateY(-6px)' },
@@ -204,45 +414,12 @@ export const styles = {
     transition: 'opacity 100ms ease, transform 100ms ease',
     '& b': { fontFamily: 'mono', fontWeight: 'medium', fontVariantNumeric: 'tabular-nums' },
   }),
-  gridline: css({
-    position: 'absolute',
-    insetX: '0',
-    borderTop: '1px solid {colors.line}',
-    pointerEvents: 'none',
-  }),
-  gridLabel: css({
-    ...mono,
-    position: 'absolute',
-    zIndex: '1',
-    right: '0',
-    bottom: '1',
-    px: '1',
-    color: 'faint',
-    fontSize: '0.75rem',
-    bg: 'var(--cell, {colors.paper})',
-  }),
-  summary: css({
-    ...mono,
-    display: 'flex',
-    flexWrap: 'wrap',
-    gap: '4',
-    color: 'muted',
-    fontSize: '0.85rem',
-    '& b': { color: 'ink', fontWeight: 'medium' },
-  }),
   bar: css({
     w: 'full',
     minH: '3px',
-    borderRadius: '4px 4px 1px 1px',
-    bg: 'var(--soft)',
+    borderRadius: '3px 3px 1px 1px',
+    bg: 'ink',
     transition: 'background 100ms ease',
-  }),
-  average: css({
-    position: 'absolute',
-    insetX: '0',
-    borderTop: '1.5px dashed var(--tone)',
-    opacity: '0.5',
-    pointerEvents: 'none',
   }),
   axis: css({
     ...mono,
@@ -252,67 +429,120 @@ export const styles = {
     fontSize: '0.8rem',
   }),
 
-  now: css({ display: 'flex', alignItems: 'center', gap: '5', flex: '1' }),
-  nowText: css({ display: 'flex', flexDirection: 'column', gap: '1', minW: '0' }),
-  nowTrack: css({
-    fontSize: { base: '1.4rem', lg: '1.7rem' },
-    fontWeight: '800',
-    letterSpacing: '-0.03em',
-    lineHeight: '1.1',
-  }),
-  nowArtist: css({ color: 'var(--tone)', fontSize: '1.1rem', fontWeight: '700' }),
-  eq: css({ display: 'flex', alignItems: 'flex-end', gap: '3px', h: '4' }),
-  eqBar: css({
-    w: '4px',
-    h: 'full',
-    borderRadius: 'full',
-    bg: 'var(--tone)',
-    transformOrigin: 'bottom',
-    animation: 'eq 900ms ease-in-out infinite',
-    _motionReduce: { animation: 'none' },
-  }),
-  mascot: css({
-    display: { base: 'none', md: 'block' },
-    position: 'absolute',
-    right: '4',
-    bottom: '3',
-    w: '20',
-    h: '20',
-    animation: 'bob 3s ease-in-out infinite',
-    _motionReduce: { animation: 'none' },
-  }),
-
-  ranked: css({ display: 'flex', flexDirection: 'column', gap: '1.5' }),
+  // Top artists as a chart: big rank numerals and a thin bar for plays.
+  ranked: css({ display: 'flex', flexDirection: 'column' }),
   rankRow: css({
-    position: 'relative',
-    display: 'flex',
+    display: 'grid',
+    gridTemplateColumns: '3.2rem minmax(0, 1fr) auto',
     alignItems: 'center',
-    gap: '3',
-    minH: '12',
-    py: '2',
-    px: '2.5',
-    fontSize: '1rem',
-    fontWeight: '600',
+    columnGap: '3',
+    py: '2.5',
+    px: '3',
+    mx: '-3',
+    borderRadius: '12px',
+    '&:first-child': { '--rank': '2.6rem', '--name': '1.5rem' },
   }),
-  rankFill: css({
-    position: 'absolute',
-    insetY: '0',
-    left: '0',
-    borderRadius: '8px',
-    bg: 'var(--wash)',
-  }),
-  above: css({ position: 'relative' }),
   rank: css({
-    position: 'relative',
-    w: '5',
     color: 'var(--tone)',
-    fontSize: '1.1rem',
+    fontSize: 'var(--rank, 1.7rem)',
     fontWeight: '900',
+    letterSpacing: '-0.05em',
+    lineHeight: '1',
     fontVariantNumeric: 'tabular-nums',
   }),
-  rankName: css({ position: 'relative', flex: '1', minW: '0', lineHeight: '1.25' }),
+  rankName: css({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '1.5',
+    minW: '0',
+    fontSize: 'var(--name, 1.15rem)',
+    fontWeight: '800',
+    lineHeight: '1.2',
+  }),
   detail: css({ color: 'muted', fontSize: '0.88rem', fontWeight: '500' }),
-  count: css({ ...mono, position: 'relative', color: 'muted', fontSize: '0.88rem' }),
+  count: css({ ...mono, color: 'muted', fontSize: '0.9rem' }),
+
+  // Top albums on a shelf: jewel cases, each wrapped in an obi with rank and plays.
+  shelf: css({
+    display: 'grid',
+    gridTemplateColumns: {
+      base: 'repeat(2, minmax(0, 1fr))',
+      md: 'repeat(3, minmax(0, 1fr))',
+      lg: 'repeat(5, minmax(0, 1fr))',
+    },
+    columnGap: { base: '4', lg: '6' },
+    rowGap: '10',
+  }),
+  jewel: css({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '2.5',
+    minW: '0',
+    transition: 'transform 200ms ease',
+    _motionSafe: { _hover: { transform: 'translateY(-6px) rotate(-1.5deg)' } },
+  }),
+  jewelCase: css({
+    position: 'relative',
+    aspectRatio: '1',
+    borderRadius: '4px',
+    overflow: 'hidden',
+    boxShadow: '0 18px 30px -18px rgb(75 10 42 / 50%)',
+    // The light catching the plastic.
+    _after: {
+      content: '""',
+      position: 'absolute',
+      inset: '0',
+      zIndex: '1',
+      bg: 'linear-gradient(115deg, rgb(255 255 255 / 28%) 0 18%, transparent 19%)',
+      pointerEvents: 'none',
+    },
+  }),
+  obi: css({
+    position: 'absolute',
+    top: '0',
+    bottom: '0',
+    left: '0',
+    zIndex: '2',
+    w: '20%',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    py: '2',
+    bg: 'var(--tone)',
+    color: 'white',
+    writingMode: 'vertical-rl',
+    fontSize: '0.8rem',
+    fontWeight: '900',
+    letterSpacing: '0.12em',
+    '& small': { ...mono, fontSize: '0.68rem', fontWeight: 'medium', letterSpacing: '0' },
+  }),
+  jewelName: css({ ...twoLines, fontSize: '1.05rem', fontWeight: '800', lineHeight: '1.2' }),
+
+  // Top tracks as a CD's tracklist.
+  tracklist: css({ display: 'flex', flexDirection: 'column' }),
+  track: css({
+    display: 'grid',
+    gridTemplateColumns: '2.4rem minmax(0, 1fr) auto',
+    alignItems: 'baseline',
+    columnGap: '3',
+    py: '2.5',
+  }),
+  trackNumber: css({ ...mono, color: 'var(--tone)', fontSize: '0.95rem' }),
+  trackTitle: css({
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    fontSize: { base: '1.15rem', lg: '1.35rem' },
+    fontWeight: '800',
+    letterSpacing: '-0.01em',
+    '& span': {
+      ml: '2',
+      color: 'muted',
+      fontSize: '0.9rem',
+      fontWeight: '500',
+      letterSpacing: '0',
+    },
+  }),
 
   cover: css({
     position: 'relative',
@@ -322,7 +552,7 @@ export const styles = {
     overflow: 'hidden',
     bg: 'var(--soft)',
     color: 'white',
-    fontWeight: 'bold',
+    fontWeight: '900',
   }),
   // A background, not an `<img>`: an image that fails to load leaves the letter tile.
   coverArt: css({
@@ -332,37 +562,34 @@ export const styles = {
     bgPosition: 'center',
     bgRepeat: 'no-repeat',
   }),
-  coverSmall: css({ w: '9', h: '9', borderRadius: '8px', fontSize: '0.95rem' }),
-  coverLarge: css({
-    w: { base: '28', lg: '32' },
-    h: { base: '28', lg: '32' },
-    borderRadius: '16px',
-    fontSize: '3rem',
-    boxShadow: '0 6px 18px -6px var(--soft)',
-  }),
+  coverSmall: css({ w: '10', h: '10', borderRadius: '4px', fontSize: '1rem' }),
+  coverFill: css({ w: 'full', h: 'full', fontSize: '3.5rem' }),
 
+  // Recent listens: two columns of rows, paged.
+  // The footer pager links here; the margin keeps the title clear of the sticky header.
+  recent: css({ scrollMarginTop: '20' }),
   table: css({
     display: 'grid',
     gridTemplateColumns: { base: '1fr', md: 'repeat(2, minmax(0, 1fr))' },
     gridAutoFlow: { md: 'column' },
     gridTemplateRows: { md: 'repeat(10, auto)' },
-    columnGap: '6',
+    columnGap: '10',
   }),
   row: css({
     display: 'grid',
-    gridTemplateColumns: '2.25rem minmax(0, 1fr) 3.5rem',
+    gridTemplateColumns: '2.5rem minmax(0, 1fr) 3.5rem',
     alignItems: 'center',
     gap: '3',
     py: '2',
     px: '1.5',
     mx: '-1.5',
-    borderRadius: '8px',
-    borderBottom: '1px dashed {colors.line}',
+    borderRadius: '10px',
     fontSize: '1rem',
-    fontWeight: '600',
+    fontWeight: '700',
     transition: 'background 100ms ease',
     _hover: { bg: 'var(--wash)' },
   }),
+  grow: css({ flex: '1', minW: '0' }),
   pager: css({ display: 'flex', alignItems: 'center', gap: '2' }),
   pagerFoot: css({
     display: 'flex',
@@ -388,7 +615,7 @@ export const styles = {
     borderRadius: 'full',
     color: 'var(--tone)',
     fontSize: '0.95rem',
-    fontWeight: 'semibold',
+    fontWeight: '700',
     whiteSpace: 'nowrap',
     cursor: 'pointer',
     transition: 'background 120ms ease, box-shadow 120ms ease',
@@ -418,14 +645,23 @@ export const styles = {
   }),
   when: css({ ...mono, color: 'faint', fontSize: '0.85rem', textAlign: 'right' }),
 
+  // Scrobbler setup.
+  setup: css({
+    display: 'grid',
+    gridTemplateColumns: { base: 'minmax(0, 1fr)', lg: 'repeat(2, minmax(0, 1fr))' },
+    gap: { base: '6', lg: '14' },
+    alignItems: 'start',
+  }),
+  stack: css({ display: 'flex', flexDirection: 'column', gap: '4', minW: '0' }),
+  subhead: css({ fontSize: '1.3rem', fontWeight: '900', letterSpacing: '-0.02em' }),
   field: css({ display: 'flex', flexDirection: 'column', gap: '1.5' }),
   code: css({
     ...mono,
-    px: '2.5',
-    py: '1.5',
+    px: '3',
+    py: '2',
     borderRadius: '6px',
     bg: 'var(--wash)',
-    fontSize: '0.88rem',
+    fontSize: '0.9rem',
     wordBreak: 'break-all',
     // One tap selects the whole value where the Copy button cannot reach the clipboard.
     userSelect: 'all',
@@ -437,16 +673,12 @@ export const styles = {
     minW: '0',
     px: '3.5',
     h: '10',
-    border: '1px solid {colors.line}',
     borderRadius: '10px',
-    bg: 'white',
+    bg: 'var(--wash)',
     fontSize: '1rem',
     _placeholder: { color: 'faint' },
-    _focusVisible: {
-      outline: 'none',
-      borderColor: 'var(--tone)',
-      boxShadow: '0 0 0 3px var(--wash)',
-    },
+    transition: 'background 120ms ease',
+    _focusVisible: { ...focus, bg: 'white' },
   }),
   primary: css({
     px: '4',
@@ -465,19 +697,17 @@ export const styles = {
     display: 'flex',
     alignItems: 'center',
     gap: '3',
-    py: '2.5',
-    borderTop: '1px dashed {colors.line}',
+    py: '2',
     fontSize: '1rem',
-    fontWeight: '600',
+    fontWeight: '700',
   }),
-  grow: css({ flex: '1', minW: '0' }),
   secondary: css({
     px: '3',
     h: '8',
     borderRadius: '8px',
     color: 'muted',
     fontSize: '0.9rem',
-    fontWeight: '600',
+    fontWeight: '700',
     cursor: 'pointer',
     _hover: { bg: 'var(--wash)', color: 'var(--tone)' },
     _disabled: {
@@ -512,14 +742,15 @@ export const styles = {
   muted: css({ color: 'muted', fontSize: '1rem' }),
   alert: css({ color: 'red', fontSize: '1rem' }),
   srOnly: css({ srOnly: true }),
-  // A row's shape while its list loads, so the page does not jump when data arrives.
+  // A list's shape while it loads, so the page does not jump when data arrives.
   placeholder: css({
-    h: '12',
-    borderRadius: '8px',
+    minH: '12',
+    borderRadius: '6px',
     bg: 'var(--wash)',
     animation: 'pulse 1.6s ease-in-out infinite',
     _motionReduce: { animation: 'none' },
   }),
+  square: css({ aspectRatio: '1' }),
 }
 
 export const classes = (...names: ReadonlyArray<string | false>) =>
@@ -583,11 +814,11 @@ export const Cover = <M>(
   h: Html.H<M>,
   url: string | null,
   name: string,
-  size: 'small' | 'large' = 'small',
+  size: 'small' | 'fill' = 'small',
 ) => {
   const src = loadable(url)
   return h.div
-    .class(classes(styles.cover, size === 'small' ? styles.coverSmall : styles.coverLarge))
+    .class(classes(styles.cover, size === 'small' ? styles.coverSmall : styles.coverFill))
     .attr('aria-hidden', 'true')
     .children(
       initialOf(name),
@@ -628,13 +859,12 @@ const tipPlace = (index: number, length: number) =>
       : { left: '50%', translate: '-50% 0' }
 
 /**
- * Listens per bucket as bars, with gridlines at the peak and half of it, a
- * dashed line at the average, and a tooltip per bar with its share of the range.
+ * Listens per bucket as bars, with the busiest one in the section's color and
+ * a tooltip per bar with its share of the range.
  */
 export const ActivityChart = <M>(h: Html.H<M>, buckets: ReadonlyArray<Bucket>) => {
   const peak = Math.max(1, ...buckets.map((bucket) => bucket.listenCount))
   const total = buckets.reduce((sum, bucket) => sum + bucket.listenCount, 0)
-  const average = total / Math.max(1, buckets.length)
   const middle = buckets[Math.floor(buckets.length / 2)]
   return h.div.class(css({ display: 'flex', flexDirection: 'column', gap: '2' })).children(
     h.div
@@ -642,40 +872,34 @@ export const ActivityChart = <M>(h: Html.H<M>, buckets: ReadonlyArray<Bucket>) =
       .attr('role', 'img')
       .attr('aria-label', `Listens over time, up to ${formatCount(peak)} in one period`)
       .children(
-        [1, 0.5].map((share) =>
-          h.div
-            .key(`grid-${share}`)
-            .class(styles.gridline)
-            .style({ bottom: `${share * 100}%` })
-            .children(
-              h.span.class(styles.gridLabel).children(formatCount(Math.round(peak * share))),
-            ),
-        ),
         buckets.map((bucket, index) => {
           const height = (bucket.listenCount / peak) * 100
-          return h.div
-            .key(String(bucket.from))
-            .class(styles.column)
-            .children(
-              h.div
-                .class(styles.bar)
-                .attr('data-bar', '')
-                .style({ height: `${height}%` }),
-              h.div
-                .class(styles.tip)
-                .attr('data-tip', '')
-                .attr('aria-hidden', 'true')
-                .style({ bottom: `${height}%`, ...tipPlace(index, buckets.length) })
-                .children(
-                  h.span.children(bucketLabel(bucket)),
-                  h.span.children(
-                    h.b.children(formatCount(bucket.listenCount)),
-                    ` listens · ${total === 0 ? 0 : Math.round((bucket.listenCount / total) * 100)}%`,
+          return (
+            h.div
+              .key(String(bucket.from))
+              .class(styles.column)
+              // The busiest period is inked in the section's color.
+              .attr('data-peak', bucket.listenCount === peak && peak > 0 ? '' : undefined)
+              .children(
+                h.div
+                  .class(styles.bar)
+                  .attr('data-bar', '')
+                  .style({ height: `${height}%` }),
+                h.div
+                  .class(styles.tip)
+                  .attr('data-tip', '')
+                  .attr('aria-hidden', 'true')
+                  .style({ bottom: `${height}%`, ...tipPlace(index, buckets.length) })
+                  .children(
+                    h.span.children(bucketLabel(bucket)),
+                    h.span.children(
+                      h.b.children(formatCount(bucket.listenCount)),
+                      ` listens · ${total === 0 ? 0 : Math.round((bucket.listenCount / total) * 100)}%`,
+                    ),
                   ),
-                ),
-            )
+              )
+          )
         }),
-        h.div.class(styles.average).style({ bottom: `${(average / peak) * 100}%` }),
       ),
     h.div
       .class(styles.axis)
@@ -687,15 +911,19 @@ export const ActivityChart = <M>(h: Html.H<M>, buckets: ReadonlyArray<Bucket>) =
   )
 }
 
-/** `cover` is left out for lists without covers, such as artists. */
-export type RankedItem = Readonly<{
-  name: string
-  detail: string | null
-  count: number
-  cover?: string | null
-}>
+/** A ranked row: a name, an optional line under it, and its listens. */
+export type RankedItem = Readonly<{ name: string; detail: string | null; count: number }>
 
-/** A top list. Each row's tinted fill is its count against the first row's. */
+/** A count with its unit for screen readers. */
+const Listens = <M>(h: Html.H<M>, count: number) =>
+  h.span
+    .class(styles.count)
+    .children(
+      formatCount(count),
+      h.span.class(styles.srOnly).children(count === 1 ? ' listen' : ' listens'),
+    )
+
+/** A chart: big rank numerals, and a wash behind each row as wide as its plays against the first. */
 export const RankedList = <M>(h: Html.H<M>, items: ReadonlyArray<RankedItem>) => {
   const top = Math.max(1, items[0]?.count ?? 1)
   return items.length === 0
@@ -703,13 +931,13 @@ export const RankedList = <M>(h: Html.H<M>, items: ReadonlyArray<RankedItem>) =>
     : h.ol.class(styles.ranked).children(
         items.map((item, index) =>
           h.li
-            .key(`${index}:${item.name}:${item.detail ?? ''}`)
+            .key(`${index}:${item.name}`)
             .class(styles.rankRow)
+            .style({
+              background: `linear-gradient(to right, var(--wash) ${(item.count / top) * 100}%, transparent 0)`,
+            })
             .children(
-              h.div.class(styles.rankFill).style({ width: `${(item.count / top) * 100}%` }),
               h.span.class(styles.rank).children(String(index + 1)),
-              item.cover !== undefined &&
-                h.div.class(styles.above).children(Cover(h, item.cover, item.name)),
               h.div
                 .class(styles.rankName)
                 .children(
@@ -717,13 +945,68 @@ export const RankedList = <M>(h: Html.H<M>, items: ReadonlyArray<RankedItem>) =>
                   item.detail !== null &&
                     h.p.class(classes(styles.detail, styles.ellipsis)).children(item.detail),
                 ),
-              h.span
-                .class(styles.count)
-                .children(
-                  formatCount(item.count),
-                  h.span.class(styles.srOnly).children(item.count === 1 ? ' listen' : ' listens'),
-                ),
+              Listens(h, item.count),
             ),
         ),
       )
 }
+
+/** A top tracks list set like the back of a CD: `01`, the title, the artist, and plays. */
+export const Tracklist = <M>(h: Html.H<M>, items: ReadonlyArray<RankedItem>) =>
+  items.length === 0
+    ? h.p.class(styles.muted).children('No listens in this range.')
+    : h.ol.class(styles.tracklist).children(
+        items.map((item, index) =>
+          h.li
+            .key(`${index}:${item.name}:${item.detail ?? ''}`)
+            .class(styles.track)
+            .children(
+              h.span.class(styles.trackNumber).children(String(index + 1).padStart(2, '0')),
+              h.p
+                .class(styles.trackTitle)
+                .attr('title', item.name)
+                .children(item.name, item.detail !== null && h.span.children(item.detail)),
+              Listens(h, item.count),
+            ),
+        ),
+      )
+
+/** An album on the shelf. */
+export type ShelfItem = RankedItem & Readonly<{ cover: string | null }>
+
+const tones = [styles.vbs, styles.miku, styles.wxs, styles.leo, styles.mmj, styles.n25]
+
+/**
+ * Top albums as jewel cases, each wrapped in an obi strip that gives its rank
+ * (第1位, first place) and plays (595回, 595 times), in a different unit color.
+ */
+export const Shelf = <M>(h: Html.H<M>, items: ReadonlyArray<ShelfItem>) =>
+  items.length === 0
+    ? h.p.class(styles.muted).children('No listens in this range.')
+    : h.ol.class(styles.shelf).children(
+        items.map((item, index) =>
+          h.li
+            .key(`${index}:${item.name}:${item.detail ?? ''}`)
+            .class(classes(styles.jewel, tones[index % tones.length]!))
+            .children(
+              h.div.class(styles.jewelCase).children(
+                Cover(h, item.cover, item.name, 'fill'),
+                h.div
+                  .class(styles.obi)
+                  .attr('aria-hidden', 'true')
+                  .children(
+                    h.span.children(`第${index + 1}位`),
+                    h.small.children(`${item.count}回`),
+                  ),
+              ),
+              h.div.children(
+                h.p.class(styles.jewelName).attr('title', item.name).children(item.name),
+                item.detail !== null &&
+                  h.p.class(classes(styles.detail, styles.ellipsis)).children(item.detail),
+                h.p
+                  .class(styles.srOnly)
+                  .children(`Number ${index + 1}, ${formatCount(item.count)} listens`),
+              ),
+            ),
+        ),
+      )

@@ -26,6 +26,8 @@ export default defineConfig({
     extend: {
       keyframes: {
         eq: { '0%, 100%': { transform: 'scaleY(0.35)' }, '50%': { transform: 'scaleY(1)' } },
+        spin: { to: { transform: 'rotate(360deg)' } },
+        pulse: { '50%': { opacity: '0.5' } },
         bob: {
           '0%, 100%': { transform: 'translateY(0)' },
           '50%': { transform: 'translateY(-4px)' },

@@ -17,6 +17,8 @@ import {
   Equalizer,
   Placeholder,
   RankedList,
+  Shelf,
+  Tracklist,
   bucketLabel,
   classes,
   formatAgo,
@@ -34,6 +36,8 @@ export type Range = typeof Range.Type
 /** Listens per page of the recent listens table. */
 export const PAGE_SIZE = 20
 const TOP_COUNT = 10
+/** Listens in the list next to the playing track. */
+const JUST_PLAYED = 5
 
 /** The values the page offers to copy. */
 export const Copyable = Schema.Literals(['url', 'user', 'token'])
@@ -184,10 +188,11 @@ const MainDef = Html.component({
         input: { before: $.model.pages.at(-1) ?? null, after: null, count: PAGE_SIZE },
       }),
     },
-    // The newest listen, for the last played cell, whatever page the table shows.
+    // The newest listens for the top of the page, whatever page the table shows: the last
+    // played track when nothing plays, and the five before it.
     latest: {
       query: Kiku.RecentListens,
-      args: () => ({ input: { before: null, after: null, count: 1 } }),
+      args: () => ({ input: { before: null, after: null, count: JUST_PLAYED + 1 } }),
     },
     total: { query: Kiku.ListenTotals, args: () => ({ input: {} }) },
     activity: {
@@ -216,6 +221,8 @@ const peakOf = (a: Activity) =>
     undefined,
   )
 
+const catalogMonth = new Intl.DateTimeFormat('en', { month: 'short', year: 'numeric' })
+
 const waiting = (result: { readonly waiting: boolean }) => result.waiting && styles.waiting
 
 const header = MainDef.fragment((h, range: Range) =>
@@ -224,38 +231,172 @@ const header = MainDef.fragment((h, range: Range) =>
       .class(styles.brand)
       .children(
         h.img.class(styles.logo).attrs({ src: '/kiku.svg', alt: '' }),
-        h.span.class(styles.wordmark).children('Kiku'),
+        h.span.class(styles.wordmark).children('Kiku', h.small.attr('lang', 'ja').children('聞く')),
       ),
-    AsyncResult.isSuccess(h.queries.profile) && [
-      h.span.class(styles.slash).attr('aria-hidden', 'true').children('/'),
-      h.span.class(styles.user).children(h.queries.profile.value.userName),
-    ],
+    AsyncResult.isSuccess(h.queries.profile) &&
+      h.span
+        .class(styles.catalog)
+        .children(
+          [
+            AsyncResult.isSuccess(h.queries.total) &&
+              `KIKU-${String(h.queries.total.value.count).padStart(6, '0')}`,
+            h.queries.profile.value.userName.toUpperCase(),
+            catalogMonth.format(Date.now()).toUpperCase(),
+          ]
+            .filter((part) => part !== false)
+            .join(' · '),
+        ),
     h.div
       .class(styles.segmented)
       .attr('role', 'group')
       .attr('aria-label', 'Range')
       .children(
-        ranges.map(([value, label]) =>
+        ranges.map(([value, label], index) =>
           h.button
             .key(value)
             .class(styles.segment)
             .attr('type', 'button')
             .attr('aria-pressed', value === range ? 'true' : 'false')
             .on('click', Message.SelectedRange({ range: value }))
-            .children(label),
+            .children(
+              h.span
+                .attr('data-n', '')
+                .attr('aria-hidden', 'true')
+                .children(String(index + 1).padStart(2, '0')),
+              label,
+            ),
         ),
       ),
   ),
 )
 
-const kpis = MainDef.fragment((h) => {
+/** How a sentence names each range. */
+const rangeWords: Record<Range, string> = {
+  week: 'this week',
+  month: 'this month',
+  year: 'this year',
+  all_time: 'since you started',
+}
+
+/** The playing track, or the last one, in a jewel case with its disc slid out. */
+const hero = MainDef.fragment((h) => {
+  // A track past its `until` has stopped.
+  const playing = AsyncResult.isSuccess(h.queries.playing)
+    ? (Option.getOrUndefined(
+        Option.filter(h.queries.playing.value.state, (now) => now.until > nowSeconds()),
+      )?.track ?? undefined)
+    : undefined
+  const last = AsyncResult.isSuccess(h.queries.latest)
+    ? h.queries.latest.value.listens[0]
+    : undefined
+  const track = playing ?? last?.track
+  const cover =
+    playing !== undefined
+      ? coverUrl(
+          AsyncResult.isSuccess(h.queries.playingCover)
+            ? knownCoverOf(Option.getOrNull(h.queries.playingCover.value.state))
+            : null,
+          playing.releaseMbid,
+        )
+      : last && coverUrl(last.knownCover, last.track.releaseMbid)
+  // When nothing plays, the newest listen is the big one, so the list starts after it.
+  const justPlayed = AsyncResult.isSuccess(h.queries.latest)
+    ? h.queries.latest.value.listens.slice(playing !== undefined ? 0 : 1).slice(0, JUST_PLAYED)
+    : undefined
+  return h.section.class(classes(styles.hero, styles.vbs)).children(
+    h.div.class(styles.nowBlock).children(
+      h.div
+        .class(styles.disc)
+        .attr('aria-hidden', 'true')
+        .children(
+          h.div.class(classes(styles.cd, playing !== undefined && styles.spinning)),
+          h.div
+            .class(styles.case)
+            .children(
+              Cover(h, cover ?? null, track?.releaseName ?? track?.trackName ?? 'Kiku', 'fill'),
+            ),
+          // 再生中 is \u201cnow playing\u201d; 前回 is \u201clast time\u201d.
+          h.div
+            .class(styles.obiNow)
+            .children(
+              h.span.children(playing !== undefined ? '再生中' : '前回'),
+              h.small.children(playing !== undefined ? 'NOW' : 'LAST'),
+            ),
+        ),
+      h.div.class(styles.nowText).children(
+        h.h1.class(styles.nowLabel).children(
+          playing !== undefined ? [Equalizer(h), 'Playing now'] : 'Last played',
+          playing === undefined &&
+            last !== undefined &&
+            h.time
+              .class(styles.aside)
+              .attrs({ datetime: isoOf(last.listenedAt), title: formatWhen(last.listenedAt) })
+              .children(formatAgo(last.listenedAt, nowSeconds())),
+        ),
+        track === undefined
+          ? h.p.class(styles.nowTrack).children('Nothing yet')
+          : [
+              h.p.class(styles.nowTrack).children(track.trackName),
+              h.p
+                .class(styles.nowArtist)
+                .children(
+                  track.artistName,
+                  track.releaseName !== null &&
+                    h.span.class(styles.nowAlbum).children(` · ${track.releaseName}`),
+                ),
+            ],
+      ),
+    ),
+    h.div.class(classes(styles.justPlayed, styles.miku)).children(
+      h.h2.class(styles.subhead).children('Just played'),
+      justPlayed === undefined
+        ? Placeholder(h, JUST_PLAYED, styles.ranked)
+        : justPlayed.length === 0
+          ? h.p.class(styles.muted).children('No listens yet.')
+          : h.ol.class(styles.ranked).children(
+              justPlayed.map((listen) =>
+                h.li
+                  .key(`${listen.listenedAt}:${listen.track.artistName}:${listen.track.trackName}`)
+                  .class(styles.justRow)
+                  .children(
+                    Cover(
+                      h,
+                      coverUrl(listen.knownCover, listen.track.releaseMbid),
+                      listen.track.releaseName ?? listen.track.trackName,
+                    ),
+                    h.div
+                      .class(styles.grow)
+                      .children(
+                        h.p
+                          .class(classes(styles.justTitle, styles.ellipsis))
+                          .children(listen.track.trackName),
+                        h.p
+                          .class(classes(styles.detail, styles.ellipsis))
+                          .children(listen.track.artistName),
+                      ),
+                    h.time
+                      .class(styles.when)
+                      .attrs({
+                        datetime: isoOf(listen.listenedAt),
+                        title: formatWhen(listen.listenedAt),
+                      })
+                      .children(formatAgo(listen.listenedAt, nowSeconds())),
+                  ),
+              ),
+            ),
+    ),
+  )
+})
+
+/** The spec sheet: six numbers between hairlines, each in its unit color. */
+const specs = MainDef.fragment((h) => {
   const { activity, artists, releases, recordings } = h.queries
   const peak = AsyncResult.isSuccess(activity) ? peakOf(activity.value) : undefined
   const cells: ReadonlyArray<
     readonly [tone: string, label: string, value: string, note: string | null, wait: string | false]
   > = [
     [
-      classes(styles.vbs, styles.filled),
+      styles.vbs,
       'Listens',
       statValue(activity, (a) => formatCount(totalOf(a))),
       null,
@@ -297,161 +438,145 @@ const kpis = MainDef.fragment((h) => {
       waiting(recordings),
     ],
   ]
-  return cells.map(([tone, label, value, note, wait]) =>
-    h.div
-      .key(label)
-      .class(classes(styles.cell, styles.kpi, tone, wait))
-      .children(
-        h.p.class(styles.kpiLabel).children(label),
-        h.p.class(styles.kpiValue).children(value),
-        note !== null && h.p.class(styles.kpiNote).children(note),
-      ),
+  return h.div.class(styles.specs).children(
+    cells.map(([tone, label, value, note, wait]) =>
+      h.div
+        .key(label)
+        .class(classes(styles.spec, tone, wait))
+        .children(
+          h.p.class(styles.specValue).children(value),
+          h.p.class(styles.specLabel).children(label),
+          note !== null && h.p.class(styles.specNote).children(note),
+        ),
+    ),
   )
 })
 
-const activityCell = MainDef.fragment((h) =>
-  h.section
-    .class(classes(styles.cell, styles.chartCell, styles.mmj, waiting(h.queries.activity)))
-    .children(
-      h.div.class(styles.head).children(
-        h.h2.class(styles.label).children('Activity'),
-        AsyncResult.isSuccess(h.queries.activity) &&
-          (() => {
-            const buckets = h.queries.activity.value.buckets
-            const total = totalOf(h.queries.activity.value)
-            const active = buckets.filter((bucket) => bucket.listenCount > 0).length
-            return h.p
-              .class(styles.summary)
-              .children(
-                h.span.children(
-                  h.b.children(formatAverage(total / Math.max(1, buckets.length))),
-                  ' avg',
-                ),
-                h.span.children(h.b.children(`${active}/${buckets.length}`), ' active'),
-              )
-          })(),
+/** A few sentences written from the numbers, over the activity chart. */
+const notes = MainDef.fragment((h, range: Range) => {
+  const { activity, artists, recordings } = h.queries
+  const sentences = (() => {
+    if (!AsyncResult.isSuccess(activity)) return null
+    const total = totalOf(activity.value)
+    if (total === 0) return [`No listens ${rangeWords[range]}.`]
+    const peak = peakOf(activity.value)
+    const topArtist = AsyncResult.isSuccess(artists) ? artists.value.ranked.items[0] : undefined
+    const topTrack = AsyncResult.isSuccess(recordings)
+      ? recordings.value.ranked.items[0]
+      : undefined
+    return [
+      `You pressed play `,
+      h.b.children(`${formatCount(total)} times`),
+      ` ${rangeWords[range]}. `,
+      ...(topArtist === undefined
+        ? []
+        : [
+            h.mark.children(topArtist.artistName),
+            ` took ${Math.round((topArtist.listenCount / total) * 100)}% of it. `,
+          ]),
+      ...(peak === undefined
+        ? []
+        : [
+            `The busiest ${peak.label.length === 7 ? 'month' : 'day'} was `,
+            h.b.children(bucketLabel(peak)),
+            `, with ${formatCount(peak.listenCount)} songs. `,
+          ]),
+      ...(topTrack === undefined
+        ? []
+        : [
+            h.b.children(topTrack.trackName),
+            ` came back ${formatCount(topTrack.listenCount)} times.`,
+          ]),
+    ]
+  })()
+  return h.section.class(classes(styles.section, styles.mmj, waiting(activity))).children(
+    h.div
+      .class(styles.titleGroup)
+      .children(
+        h.span.class(styles.side).attr('aria-hidden', 'true').children('A1'),
+        h.h2.class(styles.label).children('Liner notes'),
+        h.span.class(styles.caption).children(rangeWords[range]),
       ),
-      AsyncResult.match(h.queries.activity, {
-        onInitial: () => h.div.class(styles.chart),
-        onFailure: () => h.p.class(styles.alert).children('Could not load the activity.'),
-        onSuccess: ({ value }) => ActivityChart(h, value.buckets),
-      }),
+    sentences === null
+      ? Placeholder(h, 2, styles.ranked)
+      : h.p.class(styles.prose).children(sentences),
+    AsyncResult.match(activity, {
+      onInitial: () => h.div.class(styles.chart),
+      onFailure: () => h.p.class(styles.alert).children('Could not load the activity.'),
+      onSuccess: ({ value }) => ActivityChart(h, value.buckets),
+    }),
+  )
+})
+
+const sectionHead = MainDef.fragment((h, side: string, title: string, caption: string) =>
+  h.div
+    .class(styles.titleGroup)
+    .children(
+      h.span.class(styles.side).attr('aria-hidden', 'true').children(side),
+      h.h2.class(styles.label).children(title),
+      h.span.class(styles.caption).children(caption),
     ),
 )
 
-const nowCell = MainDef.fragment((h) => {
-  // A track past its `until` has stopped.
-  const playing = AsyncResult.isSuccess(h.queries.playing)
-    ? (Option.getOrUndefined(
-        Option.filter(h.queries.playing.value.state, (now) => now.until > nowSeconds()),
-      )?.track ?? undefined)
-    : undefined
-  const last = AsyncResult.isSuccess(h.queries.latest)
-    ? h.queries.latest.value.listens[0]
-    : undefined
-  const track = playing ?? last?.track
-  const cover =
-    playing !== undefined
-      ? coverUrl(
-          AsyncResult.isSuccess(h.queries.playingCover)
-            ? knownCoverOf(Option.getOrNull(h.queries.playingCover.value.state))
-            : null,
-          playing.releaseMbid,
-        )
-      : last && coverUrl(last.knownCover, last.track.releaseMbid)
-  return h.section.class(classes(styles.cell, styles.nowCell, styles.miku, styles.filled)).children(
-    h.div.class(styles.head).children(
-      h.h2.class(styles.label).children(playing !== undefined ? 'Playing now' : 'Last played'),
-      playing !== undefined
-        ? Equalizer(h)
-        : last !== undefined &&
-            h.time
-              .class(styles.aside)
-              .attrs({ datetime: isoOf(last.listenedAt), title: formatWhen(last.listenedAt) })
-              .children(formatAgo(last.listenedAt, nowSeconds())),
-    ),
-    track === undefined
-      ? h.p.class(styles.muted).children('No listens yet.')
-      : h.div
-          .class(styles.now)
-          .children(
-            Cover(h, cover ?? null, track.releaseName ?? track.trackName, 'large'),
-            h.div
-              .class(styles.nowText)
-              .children(
-                h.p.class(styles.nowTrack).children(track.trackName),
-                h.p.class(styles.nowArtist).children(track.artistName),
-                track.releaseName !== null && h.p.class(styles.detail).children(track.releaseName),
-              ),
+/** Top artists as a chart and top tracks as a tracklist, side by side. */
+const charts = MainDef.fragment((h, range: Range) => {
+  const { artists, recordings } = h.queries
+  return h.div.class(styles.split).children(
+    h.section.class(classes(styles.section, styles.leo, waiting(artists))).children(
+      sectionHead(h, 'A2', 'Top artists', rangeWords[range]),
+      AsyncResult.match(artists, {
+        onInitial: () => Placeholder(h, TOP_COUNT, styles.ranked),
+        onFailure: () => h.p.class(styles.alert).children('Could not load the artists.'),
+        onSuccess: ({ value }) =>
+          RankedList(
+            h,
+            value.ranked.items.map((a) => ({
+              name: a.artistName,
+              detail: null,
+              count: a.listenCount,
+            })),
           ),
-    h.img.class(styles.mascot).attrs({ src: '/kiku.svg', alt: '' }),
+      }),
+    ),
+    h.section.class(classes(styles.section, styles.n25, waiting(recordings))).children(
+      sectionHead(h, 'A3', 'Tracklist', 'most played'),
+      AsyncResult.match(recordings, {
+        onInitial: () => Placeholder(h, TOP_COUNT, styles.ranked),
+        onFailure: () => h.p.class(styles.alert).children('Could not load the tracks.'),
+        onSuccess: ({ value }) =>
+          Tracklist(
+            h,
+            value.ranked.items.map((r) => ({
+              name: r.trackName,
+              detail: r.artistName,
+              count: r.listenCount,
+            })),
+          ),
+      }),
+    ),
   )
 })
 
-const tops = MainDef.fragment((h) => {
-  const { artists, releases, recordings } = h.queries
-  return [
-    h.section
-      .key('artists')
-      .class(classes(styles.cell, styles.third, styles.leo, waiting(artists)))
-      .children(
-        h.h2.class(styles.label).children('Top artists'),
-        AsyncResult.match(artists, {
-          onInitial: () => Placeholder(h, TOP_COUNT, styles.ranked),
-          onFailure: () => h.p.class(styles.alert).children('Could not load the artists.'),
-          onSuccess: ({ value }) =>
-            RankedList(
-              h,
-              value.ranked.items.map((a) => ({
-                name: a.artistName,
-                detail: null,
-                count: a.listenCount,
-              })),
-            ),
-        }),
-      ),
-    h.section
-      .key('albums')
-      .class(classes(styles.cell, styles.third, styles.wxs, waiting(releases)))
-      .children(
-        h.h2.class(styles.label).children('Top albums'),
-        AsyncResult.match(releases, {
-          onInitial: () => Placeholder(h, TOP_COUNT, styles.ranked),
-          onFailure: () => h.p.class(styles.alert).children('Could not load the albums.'),
-          onSuccess: ({ value }) =>
-            RankedList(
-              h,
-              value.ranked.items.map((r) => ({
-                name: r.releaseName,
-                detail: r.artistName,
-                count: r.listenCount,
-                cover: coverUrl(r.knownCover, r.releaseMbid),
-              })),
-            ),
-        }),
-      ),
-    h.section
-      .key('tracks')
-      .class(classes(styles.cell, styles.lastThird, styles.n25, waiting(recordings)))
-      .children(
-        h.h2.class(styles.label).children('Top tracks'),
-        AsyncResult.match(recordings, {
-          onInitial: () => Placeholder(h, TOP_COUNT, styles.ranked),
-          onFailure: () => h.p.class(styles.alert).children('Could not load the tracks.'),
-          onSuccess: ({ value }) =>
-            RankedList(
-              h,
-              value.ranked.items.map((r) => ({
-                name: r.trackName,
-                detail: r.artistName,
-                count: r.listenCount,
-                cover: coverUrl(r.knownCover, r.releaseMbid),
-              })),
-            ),
-        }),
-      ),
-  ]
-})
+/** Top albums on a shelf of jewel cases. */
+const shelf = MainDef.fragment((h, range: Range) =>
+  h.section.class(classes(styles.section, styles.wxs, waiting(h.queries.releases))).children(
+    sectionHead(h, 'A4', 'Top albums', rangeWords[range]),
+    AsyncResult.match(h.queries.releases, {
+      onInitial: () => Placeholder(h, 5, classes(styles.shelf, styles.square)),
+      onFailure: () => h.p.class(styles.alert).children('Could not load the albums.'),
+      onSuccess: ({ value }) =>
+        Shelf(
+          h,
+          value.ranked.items.map((r) => ({
+            name: r.releaseName,
+            detail: r.artistName,
+            count: r.listenCount,
+            cover: coverUrl(r.knownCover, r.releaseMbid),
+          })),
+        ),
+    }),
+  ),
+)
 
 const pageDay = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' })
 const pageClock = new Intl.DateTimeFormat('en', {
@@ -574,7 +699,7 @@ const recent = MainDef.fragment((h, pages: ReadonlyArray<number>) => {
   }
   return h.section
     .attr('id', 'recent-listens')
-    .class(classes(styles.cell, styles.recentCell, styles.vbs, waiting(h.queries.listens)))
+    .class(classes(styles.section, styles.recent, styles.vbs, waiting(h.queries.listens)))
     .children(
       h.div
         .class(styles.head)
@@ -582,6 +707,7 @@ const recent = MainDef.fragment((h, pages: ReadonlyArray<number>) => {
           h.div
             .class(styles.pager)
             .children(
+              h.span.class(styles.side).attr('aria-hidden', 'true').children('B1'),
               h.h2.class(styles.label).children('Recent listens'),
               first !== undefined &&
                 last !== undefined &&
@@ -648,98 +774,111 @@ const copyRow = MainDef.fragment((h, what: Copyable, text: string, copied: Copya
 
 const setup = MainDef.fragment((h, model: typeof Model.Type) => {
   const copied = model.copied
-  return h.section.class(classes(styles.cell, styles.setupCell, styles.mmj)).children(
-    h.h2.class(styles.label).children('Scrobbler'),
-    h.div
-      .class(styles.field)
-      .children(
-        h.p.class(styles.detail).children('ListenBrainz URL'),
-        copyRow(h, 'url', `${location.origin}${LISTENBRAINZ_PATH.replace(/\/1$/, '')}`, copied),
-      ),
-    AsyncResult.isSuccess(h.queries.profile) &&
+  return h.section.class(classes(styles.section, styles.mmj)).children(
+    sectionHead(h, 'B2', 'Scrobbler', 'ListenBrainz'),
+    h.div.class(styles.setup).children(
       h.div
-        .class(styles.field)
+        .class(styles.stack)
         .children(
-          h.p.class(styles.detail).children('User name'),
-          copyRow(h, 'user', h.queries.profile.value.userName, copied),
-        ),
-    h.h2.class(styles.label).children('Tokens'),
-    h.form
-      .class(styles.form)
-      .on('submit', Message.SubmittedTokenForm())
-      .children(
-        h.input
-          .class(styles.input)
-          .attrs({ type: 'text', 'aria-label': 'Token label', placeholder: 'Pano Scrobbler' })
-          .value(model.label)
-          .on('input', ({ value }) => Message.UpdatedLabel({ label: value })),
-        h.button
-          .class(styles.primary)
-          .attr('type', 'submit')
-          .disabled(h.isRunning(CreateToken) || model.label.trim() === '')
-          .children('Create'),
-      ),
-    model.created !== null &&
-      h.div
-        .attr('role', 'status')
-        .class(styles.notice)
-        .children(
-          h.p.children(`Copy the token for ${model.created.label} now. Kiku shows it once.`),
-          copyRow(h, 'token', model.created.token, copied),
-        ),
-    model.error !== null && h.p.class(styles.alert).attr('role', 'alert').children(model.error),
-    AsyncResult.match(h.queries.tokens, {
-      onInitial: () => null,
-      // Access lets only the owner reach this page, so a refusal means the sign-in ended.
-      onFailure: () => h.p.class(styles.alert).attr('role', 'alert').children(SIGN_IN),
-      onSuccess: ({ value }) => {
-        const tokens = Option.match(value.state, { onNone: () => [], onSome: (s) => s.tokens })
-        return tokens.length === 0
-          ? h.p.class(styles.muted).children('No tokens yet.')
-          : h.ul.children(
-              tokens.map((token) =>
-                h.li
-                  .key(token.tokenId)
-                  .class(styles.tokenRow)
-                  .children(
-                    h.div
-                      .class(styles.grow)
-                      .children(
-                        h.p.class(styles.ellipsis).children(token.label),
-                        h.p
-                          .class(styles.detail)
-                          .children(
-                            token.lastUsedAt === null
-                              ? 'Never used'
-                              : `Last used ${formatWhen(token.lastUsedAt)}`,
-                          ),
-                      ),
-                    model.confirming === token.tokenId
-                      ? h.div.class(styles.actions).children(
-                          h.button
-                            .class(styles.secondary)
-                            .attr('type', 'button')
-                            .on('click', Message.CancelledRevoke())
-                            .children('Cancel'),
-                          h.button
-                            .class(styles.danger)
-                            .attr('type', 'button')
-                            .attr('aria-label', `Revoke ${token.label} now`)
-                            .disabled(h.isRunning(Kiku.RevokeToken))
-                            .on('click', Message.ConfirmedRevoke({ tokenId: token.tokenId }))
-                            .children('Revoke'),
-                        )
-                      : h.button
-                          .class(styles.secondary)
-                          .attr('type', 'button')
-                          .attr('aria-label', `Revoke ${token.label}`)
-                          .on('click', Message.ClickedRevoke({ tokenId: token.tokenId }))
-                          .children('Revoke'),
-                  ),
+          h.div
+            .class(styles.field)
+            .children(
+              h.p.class(styles.detail).children('ListenBrainz URL'),
+              copyRow(
+                h,
+                'url',
+                `${location.origin}${LISTENBRAINZ_PATH.replace(/\/1$/, '')}`,
+                copied,
               ),
-            )
-      },
-    }),
+            ),
+          AsyncResult.isSuccess(h.queries.profile) &&
+            h.div
+              .class(styles.field)
+              .children(
+                h.p.class(styles.detail).children('User name'),
+                copyRow(h, 'user', h.queries.profile.value.userName, copied),
+              ),
+        ),
+      h.div.class(styles.stack).children(
+        h.h3.class(styles.subhead).children('Tokens'),
+        h.form
+          .class(styles.form)
+          .on('submit', Message.SubmittedTokenForm())
+          .children(
+            h.input
+              .class(styles.input)
+              .attrs({ type: 'text', 'aria-label': 'Token label', placeholder: 'Pano Scrobbler' })
+              .value(model.label)
+              .on('input', ({ value }) => Message.UpdatedLabel({ label: value })),
+            h.button
+              .class(styles.primary)
+              .attr('type', 'submit')
+              .disabled(h.isRunning(CreateToken) || model.label.trim() === '')
+              .children('Create'),
+          ),
+        model.created !== null &&
+          h.div
+            .attr('role', 'status')
+            .class(styles.notice)
+            .children(
+              h.p.children(`Copy the token for ${model.created.label} now. Kiku shows it once.`),
+              copyRow(h, 'token', model.created.token, copied),
+            ),
+        model.error !== null && h.p.class(styles.alert).attr('role', 'alert').children(model.error),
+        AsyncResult.match(h.queries.tokens, {
+          onInitial: () => null,
+          // Access lets only the owner reach this page, so a refusal means the sign-in ended.
+          onFailure: () => h.p.class(styles.alert).attr('role', 'alert').children(SIGN_IN),
+          onSuccess: ({ value }) => {
+            const tokens = Option.match(value.state, { onNone: () => [], onSome: (s) => s.tokens })
+            return tokens.length === 0
+              ? h.p.class(styles.muted).children('No tokens yet.')
+              : h.ul.children(
+                  tokens.map((token) =>
+                    h.li
+                      .key(token.tokenId)
+                      .class(styles.tokenRow)
+                      .children(
+                        h.div
+                          .class(styles.grow)
+                          .children(
+                            h.p.class(styles.ellipsis).children(token.label),
+                            h.p
+                              .class(styles.detail)
+                              .children(
+                                token.lastUsedAt === null
+                                  ? 'Never used'
+                                  : `Last used ${formatWhen(token.lastUsedAt)}`,
+                              ),
+                          ),
+                        model.confirming === token.tokenId
+                          ? h.div.class(styles.actions).children(
+                              h.button
+                                .class(styles.secondary)
+                                .attr('type', 'button')
+                                .on('click', Message.CancelledRevoke())
+                                .children('Cancel'),
+                              h.button
+                                .class(styles.danger)
+                                .attr('type', 'button')
+                                .attr('aria-label', `Revoke ${token.label} now`)
+                                .disabled(h.isRunning(Kiku.RevokeToken))
+                                .on('click', Message.ConfirmedRevoke({ tokenId: token.tokenId }))
+                                .children('Revoke'),
+                            )
+                          : h.button
+                              .class(styles.secondary)
+                              .attr('type', 'button')
+                              .attr('aria-label', `Revoke ${token.label}`)
+                              .on('click', Message.ClickedRevoke({ tokenId: token.tokenId }))
+                              .children('Revoke'),
+                      ),
+                  ),
+                )
+          },
+        }),
+      ),
+    ),
   )
 })
 
@@ -786,14 +925,21 @@ export const Main = MainDef.make({
       .children(
         header(h, model.range),
         h.main
-          .class(styles.dash)
+          .class(styles.page)
           .children(
-            ...kpis(h),
-            activityCell(h),
-            nowCell(h),
-            ...tops(h),
+            hero(h),
+            specs(h),
+            notes(h, model.range),
+            charts(h, model.range),
+            shelf(h, model.range),
             recent(h, model.pages),
             setup(h, model),
+            h.footer
+              .class(styles.colophon)
+              .children(
+                h.span.children('KIKU 聞く · LISTENBRAINZ COMPATIBLE'),
+                h.span.children('END OF SIDE B'),
+              ),
           ),
       ),
 }).pipe(Component.provide(Layer.mergeAll(Kiku.layer, CreateToken.layer, CopyText.layer)))

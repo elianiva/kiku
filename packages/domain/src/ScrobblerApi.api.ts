@@ -19,7 +19,7 @@ export class ScrobblerApi extends Domain.Api(
       'SetTrackCover',
       'RecordCoverLookup',
     ],
-    views: ['NowPlaying', 'KnownCover', 'KnownTrack'],
+    views: ['NowPlaying', 'KnownCover'],
     streams: [],
     queries: [
       'RecentListens',
@@ -29,6 +29,7 @@ export class ScrobblerApi extends Domain.Api(
       'TopRecordings',
       'ListeningActivity',
       'MissingCovers',
+      'KnownTrack',
       'Profile',
     ],
   },

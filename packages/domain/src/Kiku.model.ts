@@ -4,7 +4,7 @@ import { CoverLog, CoverLogLive } from './Cover/CoverLog.projection.ts'
 import { KnownCover } from './Cover/KnownCover.view.ts'
 import { MissingCovers, MissingCoversLive } from './Cover/MissingCovers.query.ts'
 import { ReleaseCover } from './Cover/ReleaseCover.aggregate.ts'
-import { KnownTrack } from './Library/KnownTrack.view.ts'
+import { KnownTrack, KnownTrackLive } from './Library/KnownTrack.query.ts'
 import { ListenLog, ListenLogLive } from './Library/ListenLog.projection.ts'
 import { ListeningActivity, ListeningActivityLive } from './Library/ListeningActivity.query.ts'
 import { ListeningDay } from './Library/ListeningDay.aggregate.ts'
@@ -29,7 +29,7 @@ import { Tokens, TokensLive } from './Token/Tokens.view.ts'
  */
 export class Kiku extends Domain.Model('Kiku', {
   aggregates: [ListeningDay, Player, ScrobblerToken, ReleaseCover, TrackRelease],
-  views: [NowPlaying, Tokens, TokenAccess, KnownCover, KnownTrack],
+  views: [NowPlaying, Tokens, TokenAccess, KnownCover],
   projections: [ListenLog, CoverLog, TrackReleaseLog],
   queries: [
     RecentListens,
@@ -39,6 +39,7 @@ export class Kiku extends Domain.Model('Kiku', {
     TopRecordings,
     ListeningActivity,
     MissingCovers,
+    KnownTrack,
     Profile,
   ],
   sometimes: {
@@ -57,6 +58,7 @@ export const KikuHandlers = Layer.mergeAll(
   CoverLogLive,
   TrackReleaseLogLive,
   RecentListensLive,
+  KnownTrackLive,
   ListenTotalsLive,
   TopArtistsLive,
   TopReleasesLive,

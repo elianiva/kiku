@@ -55,6 +55,8 @@ const ReleaseListensRow = Schema.Struct({
   listen_count: Schema.Int,
 })
 
+const OwnedTrackRow = Schema.Struct({ release_name: Nullable, cover_url: Nullable })
+
 const Total = Schema.Struct({ total: Schema.Int })
 const DayRow = Schema.Struct({ day: Schema.Int, listen_count: Schema.Int })
 const Summary = Schema.Struct({
@@ -279,6 +281,22 @@ export const libraryOn = (db: Cloudflare.D1.QueryDatabaseClient): LibraryStore['
             url,
           )
       ).pipe(Effect.withSpan('LibraryStore.setTrackCover')),
+
+    ownedTrack: ({ artistName, trackName }) =>
+      rows(OwnedTrackRow)(
+        `SELECT
+          (SELECT release_name FROM track_releases WHERE artist_name = ?1 AND track_name = ?2)
+            AS release_name,
+          (SELECT url FROM track_covers WHERE artist_name = ?1 AND track_name = ?2) AS cover_url`,
+        artistName,
+        trackName,
+      ).pipe(
+        Effect.map((result) => ({
+          releaseName: result[0]?.release_name ?? null,
+          coverUrl: result[0]?.cover_url ?? null,
+        })),
+        Effect.withSpan('LibraryStore.ownedTrack'),
+      ),
 
     saveLookup: ({ artistName, releaseName, url, at }) =>
       run(

@@ -7,7 +7,7 @@ import { dayOf } from '@kiku/domain/Library/ListeningDay.id'
 import type { StatsRange } from '@kiku/domain/Library/Range'
 import { DEFAULT_COUNT, nowSeconds } from '@kiku/domain/Library/Stats'
 import { coverUrl, type Listen, type Track } from '@kiku/domain/Library/Track'
-import { releaseNameOf } from '@kiku/domain/Library/KnownTrack.view'
+import { releaseNameOf } from '@kiku/domain/Library/KnownTrack.query'
 import { type TrackId, trackIdOf } from '@kiku/domain/Library/TrackRelease.id'
 import { OwnerProfile } from '@kiku/domain/Owner'
 import { OWNER_PLAYER } from '@kiku/domain/Player/Player.id'
@@ -235,7 +235,11 @@ export const ListenBrainzHandlers = HttpApiBuilder.group(
         // The track may not be in the library yet, so its cover comes from the model:
         // the owner's cover for the track, else the covers of its release.
         const known =
-          track === null ? null : yield* kiku.KnownTrack.get(trackIdOf(track)).pipe(orDie)
+          track === null
+            ? null
+            : yield* kiku
+                .KnownTrack({ artistName: track.artistName, trackName: track.trackName })
+                .pipe(orDie)
         const releaseName = track === null ? null : releaseNameOf(track, known)
         const cover =
           known?.coverUrl ??

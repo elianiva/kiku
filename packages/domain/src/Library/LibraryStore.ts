@@ -90,6 +90,13 @@ export type TrackReleaseInfo = Readonly<{
 /** The owner's cover for one track, as a direct image URL. `url: null` removes it. */
 export type TrackCover = Readonly<{ artistName: string; trackName: string; url: string | null }>
 
+/** The owner's release and cover for one track. */
+export const OwnedTrack = Schema.Struct({
+  releaseName: Schema.NullOr(Schema.String),
+  coverUrl: Schema.NullOr(Schema.String),
+})
+export type OwnedTrack = typeof OwnedTrack.Type
+
 /** A finished search for a release's cover. `url: null` means it found nothing. */
 export type Lookup = Release & Readonly<{ url: string | null; at: number }>
 
@@ -120,6 +127,9 @@ export class LibraryStore extends Context.Service<
     readonly setRelease: (release: ReleaseInfo) => Op<void>
     readonly setTrackRelease: (track: TrackReleaseInfo) => Op<void>
     readonly setTrackCover: (cover: TrackCover) => Op<void>
+    readonly ownedTrack: (
+      track: Readonly<{ artistName: string; trackName: string }>,
+    ) => Op<OwnedTrack>
     readonly saveLookup: (lookup: Lookup) => Op<void>
     readonly listens: (query: ListenQuery) => Op<ReadonlyArray<StoredListen>>
     readonly summary: Op<ListenSummary>
@@ -293,6 +303,11 @@ const memoryLibrary = () => {
         if (cover.url === null) trackCovers.delete(trackIdOf(cover))
         else trackCovers.set(trackIdOf(cover), cover.url)
       }),
+    ownedTrack: (track) =>
+      Effect.sync(() => ({
+        releaseName: trackReleases.get(trackIdOf(track)) ?? null,
+        coverUrl: trackCovers.get(trackIdOf(track)) ?? null,
+      })),
     saveLookup: (lookup) => Effect.sync(() => void lookups.set(releaseId(lookup), lookup)),
     listens: ({ after, before, count }) =>
       Effect.sync(() => {

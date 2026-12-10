@@ -3,9 +3,8 @@ import { OWNER } from '@kiku/domain/Owner'
 import { LISTENBRAINZ_PATH } from '@kiku/domain/Paths'
 import { knownCoverOf } from '@kiku/domain/Cover/KnownCover.view'
 import { releaseIdOf } from '@kiku/domain/Cover/ReleaseCover.id'
-import { releaseNameOf } from '@kiku/domain/Library/KnownTrack.view'
+import { releaseNameOf } from '@kiku/domain/Library/KnownTrack.query'
 import { coverUrl } from '@kiku/domain/Library/Track'
-import { trackIdOf } from '@kiku/domain/Library/TrackRelease.id'
 import { OWNER_PLAYER } from '@kiku/domain/Player/Player.id'
 import { TokenId } from '@kiku/domain/Token/Token.id'
 import { Cause, Effect, Layer, Option, Redacted, Schema } from 'effect'
@@ -190,7 +189,9 @@ const MainDef = Html.component({
         const track = AsyncResult.isSuccess($.queries.playing)
           ? Option.getOrUndefined($.queries.playing.value.state)?.track
           : undefined
-        return track == null ? undefined : { key: trackIdOf(track) }
+        return track == null
+          ? undefined
+          : { input: { artistName: track.artistName, trackName: track.trackName } }
       },
     },
     playingCover: {
@@ -201,7 +202,7 @@ const MainDef = Html.component({
           : undefined
         if (track == null) return undefined
         const known = AsyncResult.isSuccess($.queries.playingTrack)
-          ? Option.getOrNull($.queries.playingTrack.value.state)
+          ? $.queries.playingTrack.value
           : null
         const releaseName = releaseNameOf(track, known)
         return releaseName === null
@@ -305,7 +306,7 @@ const hero = MainDef.fragment((h) => {
   const cover =
     playing !== undefined
       ? ((AsyncResult.isSuccess(h.queries.playingTrack)
-          ? Option.getOrNull(h.queries.playingTrack.value.state)?.coverUrl
+          ? h.queries.playingTrack.value.coverUrl
           : null) ??
         coverUrl(
           AsyncResult.isSuccess(h.queries.playingCover)

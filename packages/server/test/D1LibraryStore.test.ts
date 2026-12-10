@@ -111,6 +111,11 @@ const everyRead = Effect.gen(function* () {
     days: yield* store.dailyCounts(all),
     missing: yield* store.releasesWithoutCover({ count: 10, offset: 0 }),
     toLookUp: yield* store.releasesToLookUp(10, 500),
+    owned: [
+      yield* store.ownedTrack({ artistName: 'E', trackName: 'v' }),
+      yield* store.ownedTrack({ artistName: 'D', trackName: 'w' }),
+      yield* store.ownedTrack({ artistName: 'B', trackName: 'x' }),
+    ],
   }
 })
 
@@ -224,6 +229,11 @@ it.effect('D1 answers every read the way the stories assume', () =>
     expect(fromD1.recordings.items.find((r) => r.trackName === 'w')?.knownCover).toBe(
       'https://me.test/w.png',
     )
+    expect(fromD1.owned).toEqual([
+      { releaseName: 'Five', coverUrl: null },
+      { releaseName: null, coverUrl: 'https://me.test/w.png' },
+      { releaseName: null, coverUrl: null },
+    ])
     expect(fromD1.missing.items.map((r) => r.releaseName)).toEqual(['One'])
     expect(fromD1.toLookUp).toEqual([{ artistName: 'A', releaseName: 'One' }])
     expect(fromD1.after.map((l) => l.listenedAt)).toEqual([13, 12])

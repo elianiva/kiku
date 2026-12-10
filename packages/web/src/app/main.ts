@@ -231,8 +231,6 @@ const peakOf = (a: Activity) =>
     undefined,
   )
 
-const catalogMonth = new Intl.DateTimeFormat('en', { month: 'short', year: 'numeric' })
-
 const waiting = (result: { readonly waiting: boolean }) => result.waiting && styles.waiting
 
 const header = MainDef.fragment((h, range: Range) =>
@@ -243,19 +241,6 @@ const header = MainDef.fragment((h, range: Range) =>
         h.img.class(styles.logo).attrs({ src: '/kiku.svg', alt: '' }),
         h.span.class(styles.wordmark).children('Kiku', h.small.attr('lang', 'ja').children('聞く')),
       ),
-    AsyncResult.isSuccess(h.queries.profile) &&
-      h.span
-        .class(styles.catalog)
-        .children(
-          [
-            AsyncResult.isSuccess(h.queries.total) &&
-              `KIKU-${String(h.queries.total.value.count).padStart(6, '0')}`,
-            h.queries.profile.value.userName.toUpperCase(),
-            catalogMonth.format(Date.now()).toUpperCase(),
-          ]
-            .filter((part) => part !== false)
-            .join(' · '),
-        ),
     h.div
       .class(styles.segmented)
       .attr('role', 'group')

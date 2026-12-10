@@ -15,7 +15,7 @@ const twoLines = {
 } as const
 
 /**
- * The page is a CD's liner notes: a catalog strip, a jewel case for the
+ * The page is a CD's liner notes: a jewel case for the
  * playing track, a spec sheet of numbers, obi strips on the top albums, and
  * a tracklist. Each section takes one Sekai unit color for its accents.
  */
@@ -67,15 +67,6 @@ export const styles = {
     transition: 'rotate 300ms cubic-bezier(.34,1.56,.64,1)',
     _hover: { rotate: '-14deg' },
     _motionReduce: { animation: 'none', transition: 'none' },
-  }),
-  // The spine text of a CD: catalog number, owner, and month.
-  catalog: css({
-    ...mono,
-    display: { base: 'none', lg: 'block' },
-    color: 'faint',
-    fontSize: '0.72rem',
-    letterSpacing: '0.1em',
-    whiteSpace: 'nowrap',
   }),
   ellipsis: css({ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
 

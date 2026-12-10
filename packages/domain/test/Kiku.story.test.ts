@@ -14,11 +14,13 @@ import { MemoryLibraryStore } from '../src/Library/LibraryStore.ts'
 import { ListeningDay } from '../src/Library/ListeningDay.aggregate.ts'
 import { DayId } from '../src/Library/ListeningDay.id.ts'
 import { ListenTotals } from '../src/Library/ListenTotals.query.ts'
+import { RecentListens } from '../src/Library/RecentListens.query.ts'
 import {
   ListenOutsideDay,
   ListensRecorded,
   RecordListens,
 } from '../src/Library/RecordListens.command.ts'
+import { SetTrackCover, TrackCoverSet } from '../src/Library/SetTrackCover.command.ts'
 import { SetTrackRelease, TrackReleaseSet } from '../src/Library/SetTrackRelease.command.ts'
 import { TopReleases } from '../src/Library/TopReleases.query.ts'
 import { TrackRelease } from '../src/Library/TrackRelease.aggregate.ts'
@@ -287,6 +289,52 @@ it.effect("a listen without a release counts toward the owner's release for its 
     releases([['Sekai', 1]]),
     Story.provide(CurrentActor, owner),
     Story.when(set('Untitled')),
+    Story.rejected(new NotPermitted()),
+  )
+})
+
+it.effect("the owner's cover for a track wins over its release's", () => {
+  const names = { artistName: 'Nightcord at 25:00', trackName: 'Ener' }
+  const ref = TrackRelease.ref(trackIdOf(names))
+  const release = { artistName: names.artistName, releaseName: 'Sekai' }
+  const set = (url: string | null) => new SetTrackCover({ track: trackIdOf(names), ...names, url })
+  const covers = (expected: ReadonlyArray<readonly [string, string | null]>) =>
+    Story.query(
+      RecentListens,
+      { before: null, after: null, count: 10 },
+      (result) =>
+        JSON.stringify(result.listens.map((l) => [l.track.trackName, l.knownCover])) ===
+        JSON.stringify(expected),
+    )
+  const listens = [listen(nowSeconds - 60, 'Ener'), listen(nowSeconds - 30, 'Kuyamu')]
+  return story(
+    Story.clock(NOW),
+    Story.provide(CurrentActor, scrobbler(pano)),
+    Story.when(new RecordListens({ day, listens })),
+    Story.then(dayRef, new ListensRecorded({ listens, tokenId: pano, insertedAt: nowSeconds })),
+    Story.when(
+      new SetCover({ release: releaseIdOf(release), ...release, url: 'https://me.test/s.png' }),
+    ),
+    Story.then(
+      ReleaseCover.ref(releaseIdOf(release)),
+      new CoverSet({ ...release, url: 'https://me.test/s.png' }),
+    ),
+    Story.when(set('https://me.test/ener.png')),
+    Story.then(ref, new TrackCoverSet({ ...names, url: 'https://me.test/ener.png' })),
+    Story.when(set('https://me.test/ener.png')),
+    Story.then(ref),
+    covers([
+      ['Kuyamu', 'https://me.test/s.png'],
+      ['Ener', 'https://me.test/ener.png'],
+    ]),
+    Story.when(set(null)),
+    Story.then(ref, new TrackCoverSet({ ...names, url: null })),
+    covers([
+      ['Kuyamu', 'https://me.test/s.png'],
+      ['Ener', 'https://me.test/s.png'],
+    ]),
+    Story.provide(CurrentActor, owner),
+    Story.when(set('https://me.test/ener.png')),
     Story.rejected(new NotPermitted()),
   )
 })

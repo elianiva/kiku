@@ -10,7 +10,7 @@ export class OwnerApi extends Domain.Api(
   {
     model: Kiku,
     commands: ['IssueToken', 'RevokeToken'],
-    views: ['NowPlaying', 'Tokens', 'KnownCover'],
+    views: ['NowPlaying', 'Tokens', 'KnownCover', 'KnownTrack'],
     streams: [],
     queries: [
       'RecentListens',

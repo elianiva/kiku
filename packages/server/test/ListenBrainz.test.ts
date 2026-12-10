@@ -196,6 +196,28 @@ test('playing_now shows on the playing-now endpoint and is not stored as a liste
   expect((await call('/user/elianiva/listen-count')).body).toEqual({ payload: { count: 0 } })
 })
 
+test("the playing track shows the owner's cover for it, else its owner's release's", async () => {
+  const playingCover = async () =>
+    (await call('/user/elianiva/playing-now')).body.payload.listens[0]?.track_metadata.cover_url
+  await submit({
+    listen_type: 'playing_now',
+    payload: [{ track_metadata: { artist_name: 'Eve', track_name: 'Kaikai Kitan' } }],
+  })
+  await post('/kiku/releases', {
+    releases: [{ artist_name: 'Eve', release_name: 'Album', cover_url: 'https://img.test/a.png' }],
+  })
+  await post('/kiku/tracks', {
+    tracks: [{ artist_name: 'Eve', track_name: 'Kaikai Kitan', release_name: 'Album' }],
+  })
+  await expect.poll(playingCover, { timeout: 5000, interval: 20 }).toBe('https://img.test/a.png')
+  await post('/kiku/tracks', {
+    tracks: [
+      { artist_name: 'Eve', track_name: 'Kaikai Kitan', cover_url: 'https://img.test/k.png' },
+    ],
+  })
+  await expect.poll(playingCover, { timeout: 5000, interval: 20 }).toBe('https://img.test/k.png')
+})
+
 test('malformed submissions fail with 400', async () => {
   expect(await submit({ listen_type: 'single', payload: [listen(undefined, 'A', 'x')] })).toEqual({
     status: 400,
@@ -522,6 +544,40 @@ test('the owner names the release of tracks scrobbled without one, which lights 
     ['x', 'Album'],
   ])
 
+  // A track's own cover wins over its release's, and an update that leaves out
+  // the release keeps it.
+  expect(
+    await post('/kiku/tracks', {
+      tracks: [
+        { artist_name: 'A', track_name: 'x', cover_url: 'https://img.test/x.png' },
+        { artist_name: 'A', track_name: 'y', cover_url: 'https://img.test/y.png' },
+      ],
+    }),
+  ).toEqual({ status: 200, body: { status: 'ok' } })
+  const covers = async () =>
+    (await call('/user/elianiva/listens')).body.payload.listens.map(
+      (l: { track_metadata: { release_name: string | null; cover_url: string | null } }) => [
+        l.track_metadata.release_name,
+        l.track_metadata.cover_url,
+      ],
+    )
+  await expect.poll(covers, { timeout: 5000, interval: 20 }).toEqual([
+    [null, 'https://img.test/y.png'],
+    ['Album', 'https://img.test/x.png'],
+    ['Album', 'https://img.test/x.png'],
+  ])
+  await post('/kiku/tracks', { tracks: [{ artist_name: 'A', track_name: 'x', cover_url: null }] })
+  await expect.poll(covers, { timeout: 5000, interval: 20 }).toEqual([
+    [null, 'https://img.test/y.png'],
+    ['Album', 'https://img.test/a.png'],
+    ['Album', 'https://img.test/a.png'],
+  ])
+
+  expect(
+    await post('/kiku/tracks', {
+      tracks: [{ artist_name: 'A', track_name: 'y', cover_url: 'not a url' }],
+    }),
+  ).toMatchObject({ status: 400 })
   expect(
     await post('/kiku/tracks', {
       tracks: [{ artist_name: 'A', track_name: 'x', release_name: '' }],

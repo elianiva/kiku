@@ -7,7 +7,8 @@ import { dayOf } from '@kiku/domain/Library/ListeningDay.id'
 import type { StatsRange } from '@kiku/domain/Library/Range'
 import { DEFAULT_COUNT, nowSeconds } from '@kiku/domain/Library/Stats'
 import { coverUrl, type Listen, type Track } from '@kiku/domain/Library/Track'
-import { trackIdOf } from '@kiku/domain/Library/TrackRelease.id'
+import { releaseNameOf } from '@kiku/domain/Library/KnownTrack.view'
+import { type TrackId, trackIdOf } from '@kiku/domain/Library/TrackRelease.id'
 import { OwnerProfile } from '@kiku/domain/Owner'
 import { OWNER_PLAYER } from '@kiku/domain/Player/Player.id'
 import { ScrobblerApi } from '@kiku/domain/ScrobblerApi.api'
@@ -231,15 +232,20 @@ export const ListenBrainzHandlers = HttpApiBuilder.group(
         const state = yield* kiku.NowPlaying.get(OWNER_PLAYER).pipe(orDie)
         const now = yield* nowSeconds
         const track = state?.track != null && state.until > now ? state.track : null
-        // The track may not be in the library yet, so its cover comes from the model.
+        // The track may not be in the library yet, so its cover comes from the model:
+        // the owner's cover for the track, else the covers of its release.
+        const known =
+          track === null ? null : yield* kiku.KnownTrack.get(trackIdOf(track)).pipe(orDie)
+        const releaseName = track === null ? null : releaseNameOf(track, known)
         const cover =
-          track?.releaseName == null
+          known?.coverUrl ??
+          (track === null || releaseName === null
             ? null
             : knownCoverOf(
                 yield* kiku.KnownCover.get(
-                  releaseIdOf({ artistName: track.artistName, releaseName: track.releaseName }),
+                  releaseIdOf({ artistName: track.artistName, releaseName }),
                 ).pipe(orDie),
-              )
+              ))
         const playing = track === null ? [] : [track]
         return {
           payload: {
@@ -406,25 +412,28 @@ export const KikuCoversHandlers = HttpApiBuilder.group(
         }, Effect.scoped),
         setTracks: Effect.fn(function* ({ payload }) {
           const kiku = yield* asScrobbler
-          // Only the last update for a track counts.
-          const last = new Map(
-            payload.tracks.map((update) => [
-              trackIdOf({ artistName: update.artist_name, trackName: update.track_name }),
-              update,
-            ]),
-          )
+          // Later updates for a track fill in or replace the fields of earlier ones.
+          const merged = new Map<TrackId, ListenBrainz.TrackUpdate>()
+          for (const update of payload.tracks) {
+            const id = trackIdOf({ artistName: update.artist_name, trackName: update.track_name })
+            merged.set(id, { ...merged.get(id), ...update })
+          }
           // Each track is its own aggregate, so the commands run side by side.
           yield* Effect.forEach(
-            last,
-            ([track, update]) =>
-              kiku
-                .SetTrackRelease({
-                  track,
-                  artistName: update.artist_name,
-                  trackName: update.track_name,
-                  releaseName: update.release_name,
-                })
-                .pipe(orDie),
+            merged,
+            ([track, update]) => {
+              const names = { track, artistName: update.artist_name, trackName: update.track_name }
+              return Effect.all([
+                update.release_name === undefined
+                  ? Effect.void
+                  : kiku
+                      .SetTrackRelease({ ...names, releaseName: update.release_name })
+                      .pipe(orDie),
+                update.cover_url === undefined
+                  ? Effect.void
+                  : kiku.SetTrackCover({ ...names, url: update.cover_url }).pipe(orDie),
+              ])
+            },
             { concurrency: 16 },
           )
           return { status: 'ok' as const }

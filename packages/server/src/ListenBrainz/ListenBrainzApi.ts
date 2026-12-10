@@ -304,11 +304,15 @@ export const ReleaseUpdates = Schema.Struct({
   releases: Schema.Array(ReleaseUpdate).check(Schema.isMaxLength(1000)),
 })
 
-/** Names the release of a track whose listens came without one. `null` removes it. */
+/**
+ * Names the release of a track whose listens came without one, and sets the
+ * track's own cover. A field left out keeps its value; `null` removes it.
+ */
 export const TrackUpdate = Schema.Struct({
   artist_name: Schema.NonEmptyString,
   track_name: Schema.NonEmptyString,
-  release_name: Schema.NullOr(Schema.NonEmptyString),
+  release_name: Schema.optionalKey(Schema.NullOr(Schema.NonEmptyString)),
+  cover_url: Schema.optionalKey(Schema.NullOr(AbsoluteUrl)),
 })
 export type TrackUpdate = typeof TrackUpdate.Type
 

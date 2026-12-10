@@ -47,9 +47,9 @@ Every write is a command on an aggregate, and its events are the record:
 - `Player` takes `ReportPlayingNow`. The `NowPlaying` view holds the track and when it stops showing.
 - `ScrobblerToken` takes `IssueToken` and `RevokeToken`. The browser makes the secret and sends only its SHA-256, so Kiku never holds a secret. `TokenAccess`, keyed by that hash, tells the ListenBrainz endpoints whether a token still works. `Tokens` lists the owner's tokens and when each was last used.
 - `ReleaseCover` takes `SetCover` and `SetRelease` from the owner's tools and `RecordCoverLookup` from Kiku's own cover search. The owner's cover always wins.
-- `TrackRelease`, keyed by artist and track, takes `SetTrackRelease` from the owner's tools. A listen without a release name reads as on that release.
+- `TrackRelease`, keyed by artist and track, takes `SetTrackRelease` and `SetTrackCover` from the owner's tools. A listen without a release name reads as on that release, and the owner's cover for a track wins over its release's.
 
-The library itself, the listens and covers that the stats read, lives in D1. The `ListenLog`, `CoverLog`, and `TrackReleaseLog` projections write it through the `LibraryStore` port, and the queries (`RecentListens`, `TopArtists`, `ListeningActivity`, and the rest) read it. The tables can be rebuilt from the events. Tests run the same port in memory with `MemoryLibraryStore`.
+The library itself, the listens and covers that the stats read, lives in D1. The `ListenLog`, `CoverLog`, and `TrackReleaseLog` projections write it through the `LibraryStore` port, and the queries (`RecentListens`, `TopArtists`, `ListeningActivity`, and the rest) read it. D1 keeps each track once in `tracks`, keyed by its recording MSID like ListenBrainz's MessyBrainz, and each listen names its track by id. The tables can be rebuilt from the events. Tests run the same port in memory with `MemoryLibraryStore`.
 
 ## Who may act
 

@@ -51,6 +51,50 @@ it.effect('one batch of 1000 listens stays inside the D1 parameter limit', () =>
   ),
 )
 
+it.effect('a track is kept once: its first text wins and later listens fill in its IDs', () => {
+  const recording = '5b11f4ce-a62d-471e-81fc-a69a8278c7da'
+  const reads = Effect.gen(function* () {
+    const store = yield* LibraryStore
+    yield* store.addListens([
+      at(10, track('Yorushika', 'Itte', { releaseName: 'Elma' })),
+      // The same track in other case, with the IDs the first listen lacked.
+      at(20, track('YORUSHIKA', 'itte', { releaseName: 'elma', recordingMbid: recording })),
+      at(30, track('Yorushika', 'Itte', { releaseName: 'Elma', artistMbids: ['y-1'] })),
+      // A known ID is kept over a later one.
+      at(40, track('Yorushika', 'Itte', { releaseName: 'Elma', recordingMbid: 'other' })),
+      // Another release is another track.
+      at(50, track('Yorushika', 'Itte', { releaseName: 'Single' })),
+    ])
+    return {
+      listens: (yield* store.listens({ count: 10 })).map((l) => [
+        l.listenedAt,
+        l.track.artistName,
+        l.track.trackName,
+        l.track.releaseName,
+        l.track.recordingMbid,
+        l.track.artistMbids,
+      ]),
+      recordings: (yield* store.topRecordings({ from: 0, to: 100 }, { count: 10, offset: 0 }))
+        .items,
+    }
+  })
+  return Effect.gen(function* () {
+    const fromD1 = yield* onD1(reads)
+    expect(fromD1).toEqual(
+      yield* reads.pipe(Effect.provide(Layer.merge(MemoryLibraryStore, RuntimeContext.phantom))),
+    )
+    const elma = ['Yorushika', 'Itte', 'Elma', recording, ['y-1']]
+    expect(fromD1.listens).toEqual([
+      [50, 'Yorushika', 'Itte', 'Single', null, []],
+      [40, ...elma],
+      [30, ...elma],
+      [20, ...elma],
+      [10, ...elma],
+    ])
+    expect(fromD1.recordings.map((r) => [r.trackName, r.listenCount])).toEqual([['Itte', 5]])
+  })
+})
+
 /** Every read the queries make, over the same library. */
 const everyRead = Effect.gen(function* () {
   const store = yield* LibraryStore
@@ -92,6 +136,10 @@ const library = Effect.gen(function* () {
   yield* store.setTrackRelease({ artistName: 'B', trackName: 'x', releaseName: 'Gone' })
   yield* store.setTrackRelease({ artistName: 'B', trackName: 'x', releaseName: null })
   yield* store.setCover({ artistName: 'C', releaseName: 'Three', url: 'https://me.test/c.png' })
+  // The owner's cover for a track wins over the covers of its release.
+  yield* store.setTrackCover({ artistName: 'D', trackName: 'w', url: 'https://me.test/w.png' })
+  yield* store.setTrackCover({ artistName: 'E', trackName: 'v', url: 'https://me.test/v.png' })
+  yield* store.setTrackCover({ artistName: 'E', trackName: 'v', url: null })
   yield* store.saveLookup({
     artistName: 'C',
     releaseName: 'Three',
@@ -165,12 +213,17 @@ it.effect('D1 answers every read the way the stories assume', () =>
     ])
     expect(fromD1.recordings.items.find((r) => r.trackName === 'x')?.releaseMbid).toBe(OWN_MBID)
     expect(fromD1.releases.items.map((r) => r.listenCount)).toEqual([2, 2, 2, 1, 1])
-    expect(fromD1.newest.map((l) => [l.track.releaseName, l.track.releaseMbid])).toEqual([
-      ['Five', OWN_MBID],
-      ['Five', OWN_MBID],
-      ['Four', null],
-      ['Three', OWN_MBID],
+    expect(
+      fromD1.newest.map((l) => [l.track.releaseName, l.track.releaseMbid, l.knownCover]),
+    ).toEqual([
+      ['Five', OWN_MBID, null],
+      ['Five', OWN_MBID, null],
+      ['Four', null, 'https://me.test/w.png'],
+      ['Three', OWN_MBID, 'https://me.test/c.png'],
     ])
+    expect(fromD1.recordings.items.find((r) => r.trackName === 'w')?.knownCover).toBe(
+      'https://me.test/w.png',
+    )
     expect(fromD1.missing.items.map((r) => r.releaseName)).toEqual(['One'])
     expect(fromD1.toLookUp).toEqual([{ artistName: 'A', releaseName: 'One' }])
     expect(fromD1.after.map((l) => l.listenedAt)).toEqual([13, 12])

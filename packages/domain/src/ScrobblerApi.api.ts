@@ -16,9 +16,10 @@ export class ScrobblerApi extends Domain.Api(
       'SetCover',
       'SetRelease',
       'SetTrackRelease',
+      'SetTrackCover',
       'RecordCoverLookup',
     ],
-    views: ['NowPlaying', 'KnownCover'],
+    views: ['NowPlaying', 'KnownCover', 'KnownTrack'],
     streams: [],
     queries: [
       'RecentListens',

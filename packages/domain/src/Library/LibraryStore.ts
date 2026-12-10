@@ -4,7 +4,7 @@ import * as Effect from 'effect/Effect'
 import * as Layer from 'effect/Layer'
 import * as Schema from 'effect/Schema'
 import type { Window } from './Range.ts'
-import { listenKey, recordingMsidOf, Track, type Listen } from './Track.ts'
+import { recordingMsidOf, Track, type Listen } from './Track.ts'
 import { trackIdOf } from './TrackRelease.id.ts'
 
 /** A release, named by its artist and title as scrobblers send them. */
@@ -87,16 +87,22 @@ export type TrackReleaseInfo = Readonly<{
   releaseName: string | null
 }>
 
+/** The owner's cover for one track, as a direct image URL. `url: null` removes it. */
+export type TrackCover = Readonly<{ artistName: string; trackName: string; url: string | null }>
+
 /** A finished search for a release's cover. `url: null` means it found nothing. */
 export type Lookup = Release & Readonly<{ url: string | null; at: number }>
 
 type Op<A> = Effect.Effect<A, never, RuntimeContext>
 
 /**
- * Where the library lives outside the model. The owner's release MBID wins
- * over the one in the listens on every read, and a listen without a release
- * name reads as on the owner's release for its track, while the listens keep
- * what the scrobbler sent. The `ListenLog`, `CoverLog`, and `TrackReleaseLog`
+ * Where the library lives outside the model. Each track is kept once, keyed
+ * by its recording MSID, and a listen names its track: the first text seen
+ * for a track wins, and a later listen only fills in the MusicBrainz IDs it
+ * lacks. The owner's release MBID wins over the track's on every read, a
+ * listen without a release name reads as on the owner's release for its
+ * track, and the owner's cover for a track wins over its release's. The
+ * `ListenLog`, `CoverLog`, and `TrackReleaseLog`
  * projections write through this port, and the queries read through it, so a
  * story runs both against memory and the server against D1. Writes are
  * idempotent: a projection that runs again changes nothing. Every method needs
@@ -113,6 +119,7 @@ export class LibraryStore extends Context.Service<
     readonly setCover: (cover: Cover) => Op<void>
     readonly setRelease: (release: ReleaseInfo) => Op<void>
     readonly setTrackRelease: (track: TrackReleaseInfo) => Op<void>
+    readonly setTrackCover: (cover: TrackCover) => Op<void>
     readonly saveLookup: (lookup: Lookup) => Op<void>
     readonly listens: (query: ListenQuery) => Op<ReadonlyArray<StoredListen>>
     readonly summary: Op<ListenSummary>
@@ -149,23 +156,49 @@ const knownMbids = (lists: ReadonlyArray<ReadonlyArray<string>>) => {
 
 /** The library in memory, for stories and tests. It answers as the D1 store does. */
 const memoryLibrary = () => {
-  const listens = new Map<string, StoredListen>()
+  /** Tracks by recording MSID, without the per-listen `additionalInfo`. */
+  const tracks = new Map<string, Omit<Track, 'additionalInfo'>>()
+  /** Listens by time and recording MSID. */
+  const listens = new Map<
+    string,
+    Readonly<{
+      listenedAt: number
+      insertedAt: number
+      recordingMsid: string
+      additionalInfo: Track['additionalInfo']
+    }>
+  >()
+  const trackCovers = new Map<string, string>()
   const covers = new Map<string, string>()
   const lookups = new Map<string, Lookup>()
   const infos = new Map<string, ReleaseInfo>()
   const trackReleases = new Map<string, string>()
 
-  /** Every listen, a listen without a release name on the owner's release for its track. */
+  /**
+   * Every listen with its track, a listen without a release name on the
+   * owner's release for its track.
+   */
   const stored = () =>
-    [...listens.values()].map((l) => {
-      const owned = trackReleases.get(trackIdOf(l.track))
-      return hasRelease(l.track.releaseName) || owned === undefined
-        ? l
-        : { ...l, track: { ...l.track, releaseName: owned } }
+    [...listens.values()].map(({ additionalInfo, ...l }): StoredListen => {
+      const track = { ...tracks.get(l.recordingMsid)!, additionalInfo }
+      const owned = trackReleases.get(trackIdOf(track))
+      return {
+        ...l,
+        knownCover: null,
+        track:
+          hasRelease(track.releaseName) || owned === undefined
+            ? track
+            : { ...track, releaseName: owned },
+      }
     })
 
   const knownCover = (release: Release) =>
     covers.get(releaseId(release)) ?? lookups.get(releaseId(release))?.url ?? null
+  /** The owner's cover for the track, else the known cover of its release. */
+  const trackCover = (
+    track: Readonly<{ artistName: string; trackName: string }>,
+    release: Release | null,
+  ) => trackCovers.get(trackIdOf(track)) ?? (release === null ? null : knownCover(release))
   /** The owner's release MBID, else the greatest one the listens carry. */
   const mbidOf = (release: Release | null, group: ReadonlyArray<StoredListen>) =>
     (release === null ? undefined : infos.get(releaseId(release))?.releaseMbid) ??
@@ -216,9 +249,28 @@ const memoryLibrary = () => {
     addListens: (rows) =>
       Effect.forEach(rows, ({ listen, insertedAt }) =>
         Effect.map(recordingMsidOf(listen.track), (recordingMsid) => {
-          const key = listenKey(listen)
+          const { additionalInfo, ...text } = listen.track
+          const known = tracks.get(recordingMsid)
+          tracks.set(
+            recordingMsid,
+            known === undefined
+              ? text
+              : {
+                  ...known,
+                  recordingMbid: known.recordingMbid ?? text.recordingMbid,
+                  releaseMbid: known.releaseMbid ?? text.releaseMbid,
+                  artistMbids:
+                    known.artistMbids.length === 0 ? text.artistMbids : known.artistMbids,
+                },
+          )
+          const key = `${listen.listenedAt}\u0000${recordingMsid}`
           if (listens.has(key)) return
-          listens.set(key, { ...listen, insertedAt, recordingMsid, knownCover: null })
+          listens.set(key, {
+            listenedAt: listen.listenedAt,
+            insertedAt,
+            recordingMsid,
+            additionalInfo,
+          })
         }),
       ).pipe(Effect.asVoid),
     setCover: (cover) =>
@@ -236,6 +288,11 @@ const memoryLibrary = () => {
         if (info.releaseName === null) trackReleases.delete(trackIdOf(info))
         else trackReleases.set(trackIdOf(info), info.releaseName)
       }),
+    setTrackCover: (cover) =>
+      Effect.sync(() => {
+        if (cover.url === null) trackCovers.delete(trackIdOf(cover))
+        else trackCovers.set(trackIdOf(cover), cover.url)
+      }),
     saveLookup: (lookup) => Effect.sync(() => void lookups.set(releaseId(lookup), lookup)),
     listens: ({ after, before, count }) =>
       Effect.sync(() => {
@@ -252,7 +309,7 @@ const memoryLibrary = () => {
           return {
             ...l,
             track: { ...l.track, releaseMbid: mbidOf(release, [l]) },
-            knownCover: release === null ? null : knownCover(release),
+            knownCover: trackCover(l.track, release),
           }
         })
       }),
@@ -307,7 +364,7 @@ const memoryLibrary = () => {
                 artistName,
                 artistMbids: knownMbids(group.map((l) => l.track.artistMbids)),
                 listenCount: group.length,
-                knownCover: release === null ? null : knownCover(release),
+                knownCover: trackCover(group[0]!.track, release),
               }
             })
             .sort(

@@ -3,7 +3,9 @@ import { OWNER } from '@kiku/domain/Owner'
 import { LISTENBRAINZ_PATH } from '@kiku/domain/Paths'
 import { knownCoverOf } from '@kiku/domain/Cover/KnownCover.view'
 import { releaseIdOf } from '@kiku/domain/Cover/ReleaseCover.id'
+import { releaseNameOf } from '@kiku/domain/Library/KnownTrack.view'
 import { coverUrl } from '@kiku/domain/Library/Track'
+import { trackIdOf } from '@kiku/domain/Library/TrackRelease.id'
 import { OWNER_PLAYER } from '@kiku/domain/Player/Player.id'
 import { TokenId } from '@kiku/domain/Token/Token.id'
 import { Cause, Effect, Layer, Option, Redacted, Schema } from 'effect'
@@ -180,16 +182,31 @@ const MainDef = Html.component({
     profile: { query: Kiku.Profile, args: () => ({ input: {} }) },
     tokens: { query: Kiku.Tokens, args: () => ({ key: OWNER }) },
     playing: { query: Kiku.NowPlaying, args: () => ({ key: OWNER_PLAYER }) },
-    // The playing track may not be in the library yet, so its cover comes from the model.
+    // The playing track may not be in the library yet, so its cover comes from the model:
+    // the owner's cover for the track, else the covers of its release.
+    playingTrack: {
+      query: Kiku.KnownTrack,
+      args: ($) => {
+        const track = AsyncResult.isSuccess($.queries.playing)
+          ? Option.getOrUndefined($.queries.playing.value.state)?.track
+          : undefined
+        return track == null ? undefined : { key: trackIdOf(track) }
+      },
+    },
     playingCover: {
       query: Kiku.KnownCover,
       args: ($) => {
         const track = AsyncResult.isSuccess($.queries.playing)
           ? Option.getOrUndefined($.queries.playing.value.state)?.track
           : undefined
-        return track?.releaseName == null
+        if (track == null) return undefined
+        const known = AsyncResult.isSuccess($.queries.playingTrack)
+          ? Option.getOrNull($.queries.playingTrack.value.state)
+          : null
+        const releaseName = releaseNameOf(track, known)
+        return releaseName === null
           ? undefined
-          : { key: releaseIdOf({ artistName: track.artistName, releaseName: track.releaseName }) }
+          : { key: releaseIdOf({ artistName: track.artistName, releaseName }) }
       },
     },
     listens: {
@@ -287,12 +304,15 @@ const hero = MainDef.fragment((h) => {
   const track = playing ?? last?.track
   const cover =
     playing !== undefined
-      ? coverUrl(
+      ? ((AsyncResult.isSuccess(h.queries.playingTrack)
+          ? Option.getOrNull(h.queries.playingTrack.value.state)?.coverUrl
+          : null) ??
+        coverUrl(
           AsyncResult.isSuccess(h.queries.playingCover)
             ? knownCoverOf(Option.getOrNull(h.queries.playingCover.value.state))
             : null,
           playing.releaseMbid,
-        )
+        ))
       : last && coverUrl(last.knownCover, last.track.releaseMbid)
   // When nothing plays, the newest listen is the big one, so the list starts after it.
   const justPlayed = AsyncResult.isSuccess(h.queries.latest)

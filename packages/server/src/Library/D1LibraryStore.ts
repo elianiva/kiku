@@ -88,6 +88,14 @@ const coverOf = (table: string) => `COALESCE(
       AND cover_lookups.release_name = ${table}.release_name)
 )`
 
+/** The owner's cover for the track of the row in `table`, else the cover of its release. */
+const trackCoverOf = (table: string) => `COALESCE(
+  (SELECT url FROM track_covers
+    WHERE track_covers.artist_name = ${table}.artist_name
+      AND track_covers.track_name = ${table}.track_name),
+  ${coverOf(table)}
+)`
+
 /** A column of the owner's entry in `releases` for the release of the row in `table`. */
 const releaseInfo = (column: 'release_mbid' | 'page_url', table: string) => `(
   SELECT releases.${column} FROM releases
@@ -97,13 +105,16 @@ const releaseInfo = (column: 'release_mbid' | 'page_url', table: string) => `(
 const mbidOf = (table: string, fallback: string) =>
   `COALESCE(${releaseInfo('release_mbid', table)}, ${fallback})`
 
-/** Reads see a listen without a release name on the owner's release for its track. */
+/**
+ * Reads see each listen with its track's text and IDs, and a listen without
+ * a release name on the owner's release for its track.
+ */
 const LISTENS = 'library_listens AS listens'
 
 const LISTEN_COLUMNS = `
   listened_at, inserted_at, artist_name, track_name, release_name, recording_msid,
   recording_mbid, ${mbidOf('listens', 'listens.release_mbid')} AS release_mbid, artist_mbids,
-  additional_info, ${coverOf('listens')} AS known_cover
+  additional_info, ${trackCoverOf('listens')} AS known_cover
 `
 const BETWEEN = 'listened_at BETWEEN ? AND ?'
 /** Keeps a known ID over an empty list when only some listens carry one. */
@@ -117,9 +128,10 @@ const WITHOUT_COVER = `
 `
 
 /**
- * The `LibraryStore` on a D1 database. A batch of listens becomes one INSERT
- * that reads its rows from a JSON parameter, because D1 allows only 100 bound
- * parameters per statement. Rows are decoded, so a schema drift fails loudly.
+ * The `LibraryStore` on a D1 database. A batch of listens becomes two INSERTs,
+ * tracks then listens, that read their rows from a JSON parameter, because D1
+ * allows only 100 bound parameters per statement. Rows are decoded, so a
+ * schema drift fails loudly.
  */
 export const libraryOn = (db: Cloudflare.D1.QueryDatabaseClient): LibraryStore['Service'] => {
   const rows =
@@ -161,23 +173,43 @@ export const libraryOn = (db: Cloudflare.D1.QueryDatabaseClient): LibraryStore['
               inserted_at: insertedAt,
             })),
           ).pipe(
+            // A new track first, then the listens that name it, in one transaction.
+            // A known track keeps its text and only fills in the IDs it lacks.
             // `WHERE true` keeps SQLite from reading ON CONFLICT as part of the SELECT.
-            Effect.flatMap((encoded) =>
-              run(
-                `INSERT INTO listens (
-                  listened_at, artist_name, track_name, release_name, recording_msid,
-                  recording_mbid, release_mbid, artist_mbids, additional_info, inserted_at
-                )
-                SELECT
-                  value ->> 'listened_at', value ->> 'artist_name', value ->> 'track_name',
-                  value ->> 'release_name', value ->> 'recording_msid', value ->> 'recording_mbid',
-                  value ->> 'release_mbid', value ->> 'artist_mbids', value ->> 'additional_info',
-                  value ->> 'inserted_at'
-                FROM json_each(?) WHERE true
-                ON CONFLICT DO NOTHING`,
-                JSON.stringify(encoded),
-              ),
-            ),
+            Effect.flatMap((encoded) => {
+              const json = JSON.stringify(encoded)
+              const statement = (query: string) => db.prepare(query).bind(json)
+              return db
+                .batch([
+                  statement(
+                    `INSERT INTO tracks (
+                      recording_msid, artist_name, track_name, release_name, recording_mbid,
+                      release_mbid, artist_mbids
+                    )
+                    SELECT
+                      value ->> 'recording_msid', value ->> 'artist_name', value ->> 'track_name',
+                      value ->> 'release_name', value ->> 'recording_mbid',
+                      value ->> 'release_mbid', value ->> 'artist_mbids'
+                    FROM json_each(?) WHERE true
+                    ON CONFLICT (recording_msid) DO UPDATE SET
+                      recording_mbid = COALESCE(tracks.recording_mbid, excluded.recording_mbid),
+                      release_mbid = COALESCE(tracks.release_mbid, excluded.release_mbid),
+                      artist_mbids = CASE WHEN tracks.artist_mbids = '[]'
+                        THEN excluded.artist_mbids ELSE tracks.artist_mbids END`,
+                  ),
+                  statement(
+                    `INSERT INTO listens (listened_at, track_id, additional_info, inserted_at)
+                    SELECT
+                      value ->> 'listened_at', tracks.id, value ->> 'additional_info',
+                      value ->> 'inserted_at'
+                    FROM json_each(?)
+                    JOIN tracks ON tracks.recording_msid = value ->> 'recording_msid'
+                    WHERE true
+                    ON CONFLICT DO NOTHING`,
+                  ),
+                ])
+                .pipe(Effect.asVoid)
+            }),
             Effect.withSpan('LibraryStore.addListens'),
           ),
 
@@ -232,6 +264,22 @@ export const libraryOn = (db: Cloudflare.D1.QueryDatabaseClient): LibraryStore['
           )
       ).pipe(Effect.withSpan('LibraryStore.setTrackRelease')),
 
+    setTrackCover: ({ artistName, trackName, url }) =>
+      (url === null
+        ? run(
+            'DELETE FROM track_covers WHERE artist_name = ? AND track_name = ?',
+            artistName,
+            trackName,
+          )
+        : run(
+            `INSERT INTO track_covers (artist_name, track_name, url) VALUES (?, ?, ?)
+            ON CONFLICT (artist_name, track_name) DO UPDATE SET url = excluded.url`,
+            artistName,
+            trackName,
+            url,
+          )
+      ).pipe(Effect.withSpan('LibraryStore.setTrackCover')),
+
     saveLookup: ({ artistName, releaseName, url, at }) =>
       run(
         `INSERT INTO cover_lookups (artist_name, release_name, url, looked_up_at) VALUES (?, ?, ?, ?)
@@ -275,12 +323,12 @@ export const libraryOn = (db: Cloudflare.D1.QueryDatabaseClient): LibraryStore['
     topArtists: (w, page) =>
       Effect.all({
         total: total(
-          `SELECT COUNT(DISTINCT artist_name) AS total FROM listens WHERE ${BETWEEN}`,
+          `SELECT COUNT(DISTINCT artist_name) AS total FROM ${LISTENS} WHERE ${BETWEEN}`,
           ...window(w),
         ),
         items: rows(ArtistRow)(
           `SELECT artist_name, ${KNOWN_MBIDS} AS artist_mbids, COUNT(*) AS listen_count
-          FROM listens WHERE ${BETWEEN}
+          FROM ${LISTENS} WHERE ${BETWEEN}
           GROUP BY artist_name ORDER BY listen_count DESC, artist_name LIMIT ? OFFSET ?`,
           ...window(w),
           page.count,
@@ -338,14 +386,14 @@ export const libraryOn = (db: Cloudflare.D1.QueryDatabaseClient): LibraryStore['
       return Effect.all({
         total: total(
           `SELECT COUNT(*) AS total FROM (
-            SELECT 1 FROM listens WHERE ${BETWEEN} GROUP BY track_name, artist_name
+            SELECT 1 FROM ${LISTENS} WHERE ${BETWEEN} GROUP BY track_name, artist_name
           )`,
           ...window(w),
         ),
         items: rows(RecordingRow)(
           `SELECT ranked.track_name, ranked.recording_mbid, ranked.release_name,
             ${mbidOf('ranked', 'ranked.release_mbid')} AS release_mbid, ranked.artist_name,
-            ranked.artist_mbids, ranked.listen_count, ${coverOf('ranked')} AS known_cover FROM (
+            ranked.artist_mbids, ranked.listen_count, ${trackCoverOf('ranked')} AS known_cover FROM (
             SELECT track_name, MAX(recording_mbid) AS recording_mbid,
               MAX(release_name) AS release_name, MAX(release_mbid) AS release_mbid, artist_name,
               ${KNOWN_MBIDS} AS artist_mbids, COUNT(*) AS listen_count
